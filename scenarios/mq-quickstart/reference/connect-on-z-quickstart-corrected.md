@@ -45,6 +45,11 @@ with IBM MQ in bindings mode, leveraging zIIP offload to feed Confluent Platform
 - **Access & Storage:** SSH/SFTP access, a USS functional user ID (e.g., `KAFUSER`) with an OMVS
   segment, shell execution permissions (full path to z/OS `bash`), ~5 GB free USS disk space, and
   `REGION=0M` authorization for a 2 GB–4 GB Java heap.
+- **RACF pre-flight check (security administrator, before Section 4):** find out how
+  `IRR.DIGTCERT.LISTRING` is protected today. Section 4 defines it as a discrete `FACILITY` profile
+  with `UACC(NONE)`. If only a generic profile protects it now, the new discrete profile takes over,
+  and every other user ID that reads a key ring through the generic profile loses that access.
+  Section 4, Step 1, gives the check and what to do.
 
 ### Kafka Target Topologies
 
@@ -346,9 +351,29 @@ SETROPTS RACLIST(DIGTCERT DIGTRING FACILITY) REFRESH
 - If the profile already exists, `RDEFINE` ends with `ICH10102I ... ALREADY DEFINED` and a non-zero
   return code. IKJEFT1B ends a step at the first non-zero return code, so an `RDEFINE` among the
   step 2 commands would stop that step before the `PERMIT`. In its own step, it ends only step 1.
-- If a generic `FACILITY` profile already covers `IRR.DIGTCERT.LISTRING`, skip step 1: a
-  discrete profile would override the generic one. Permit the generic profile instead, with the
-  `GENERIC` operand.
+
+**Before step 1, check for a generic profile.** RACF uses a discrete profile over any generic
+profile that covers the same resource. If a generic `FACILITY` profile (for example
+`IRR.DIGTCERT.*`) protects `IRR.DIGTCERT.LISTRING` today, step 1 replaces it, for that resource,
+with a profile that only `KAFUSER` is permitted to. Every other user ID that reads a key ring
+through the generic profile, by its UACC or its access list, loses that access when the step 2
+refresh runs (at once, if `FACILITY` is not RACLISTed). Its TLS then fails the next time it reads
+its ring. Check first:
+
+```text
+RLIST FACILITY IRR.DIGTCERT.LISTRING
+RLIST FACILITY IRR.DIGTCERT.LISTRING GENERIC
+```
+
+- The first command lists the discrete profile if there is one, and otherwise the generic profile
+  that protects the resource. The second lists the best-fit generic profile and ignores any
+  discrete one.
+- **A discrete `IRR.DIGTCERT.LISTRING` exists, or no profile does:** run both steps. When the
+  profile exists, step 1 ends with `ICH10102I`, as expected.
+- **Only a generic profile protects it:** skip step 1. In step 2, permit the generic profile
+  instead, naming it with the `GENERIC` operand. That also gives `KAFUSER` READ on every other
+  `IRR.DIGTCERT` resource the generic profile protects, so the security team decides whether that
+  is acceptable.
 
 On IBM Semeru 17/21, the JVM reads the ring as `safkeyringjce://KAFUSER/KafkaRing` with type
 `JCERACFKS` (which requires no legacy protocol handler flags). Kafka's `ssl.truststore.location`
@@ -582,7 +607,8 @@ The rule IDs are from `tools/zos_lint.py`.
    - Evidence: the IBM MQ Source and Sink connector pages say to copy only
      `com.ibm.mq.allclient.jar`.
 9. **`RDEFINE FACILITY IRR.DIGTCERT.LISTRING UACC(NONE)` before the `PERMIT`**, in its own IKJEFT1B
-   step, with a note on generic profiles. Evidence, all from IBM z/OS 3.1 documentation:
+   step, with a pre-flight check for a generic profile (Sections 1 and 4). Evidence, all from IBM
+   z/OS 3.1 documentation:
    - The `PERMIT` command reference: profile-name-1 "Specifies the name of an existing discrete or
      generic profile".
      https://www.ibm.com/docs/en/zos/3.1.0?topic=syntax-permit-maintain-resource-access-lists

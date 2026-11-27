@@ -126,7 +126,7 @@ where it runs relative to this LPAR.
 | 1 | Build | Yes, controller only | Unpack. Point the launcher shebangs at z/OS bash. Repack as ustar with `--no-xattrs`. Render every file, then lint it. Output goes to `out/<host>/` for review, with `gates.txt` and, on `cp`, `kafka/kafka-access.sh` | you |
 | 2 | Install | Yes | `zos_copy` the bundle in binary and extract it untagged. `zos_encode` the two launchers to IBM-1047. Symlink the MQ jars into each connector's `lib/`. Upload the config with per-file encoding. Copy the PKCS12 stores in binary (0600, tagged binary): the Kafka keystore on `cp`, the REST server keystore and client-CA truststore on `mtls` | you |
 | 3 | Stage | Yes, own HLQ | `zos_data_set` + `zos_copy` put the PROC and gated jobs in `<HLQ>.KAFCONN.CNTL` and the CA PEM in `<HLQ>.KAFCONN.CACERT`. The run then prints the ticket checklist and stops | you |
-| — | RACF | Generated, gated | `RACFSTC` (STARTED profile) and `RACFRING` (CA, key ring, `IRR.DIGTCERT.LISTRING`) | security team |
+| — | RACF | Generated, gated | `RACFSTC` (STARTED profile) and `RACFRING` (CA, key ring, `IRR.DIGTCERT.LISTRING`). Check for a generic LISTRING profile before submitting `RACFRING` (see [Pre-flight considerations](#pre-flight-considerations)) | security team |
 | — | PROCLIB | Generated, gated | `PROCCOPY` (IEBCOPY into the target PROCLIB) | systems programmer |
 | — | Network | Ticket | The path to every broker for `cp_placement` or Confluent Cloud (the preflight tests each one); inbound REST port (the start step tests it) | systems programmer (`same_cec`) or network team |
 | — | Kafka access | Generated, gated (`cp`) | `out/<host>/kafka/kafka-access.sh`: RBAC role bindings or ACLs for the worker principal | Kafka platform team |
@@ -135,6 +135,31 @@ where it runs relative to this LPAR.
 | 5 | Register | Yes | fsi-dsp `ansible/roles/cp_connect`, with the REST CA and this controller's client certificate on `mtls`: `PUT /connectors/{name}/config`, poll status, restart failed tasks | you |
 | 6 | Health | Yes | Every connector and task RUNNING, plus failure signatures in the STDOUT/STDERR log files | you |
 | 7 | Stop | On demand | `--tags stop` runs `zos_operator "P KAFCONN"` | you |
+
+### Pre-flight considerations
+
+`preflight.sh` runs as the installer's user ID and cannot check these. Settle them before the
+gated jobs are submitted.
+
+- **How `IRR.DIGTCERT.LISTRING` is protected today** (security team, before submitting
+  `RACFRING`).
+  - `RACFRING`'s first step, `DEFPROF`, defines `IRR.DIGTCERT.LISTRING` as a discrete
+    `FACILITY` profile with `UACC(NONE)`. The next step permits only the started task's user.
+  - RACF uses a discrete profile over any generic profile that covers the same resource. So if
+    a generic profile (for example `IRR.DIGTCERT.*`) protects that name today, every other user
+    ID that reads a key ring through it loses that access when `RACFRING`'s
+    `SETROPTS RACLIST(FACILITY) REFRESH` runs. Its TLS then fails the next time it reads its
+    ring.
+  - Check with `RLIST FACILITY IRR.DIGTCERT.LISTRING` (the discrete profile if there is one,
+    otherwise the generic one that protects it) and
+    `RLIST FACILITY IRR.DIGTCERT.LISTRING GENERIC` (the best-fit generic profile, ignoring any
+    discrete one).
+  - **A discrete profile exists, or no profile does:** submit `RACFRING` as generated. When the
+    profile exists, `DEFPROF` ends with `ICH10102I`, as expected.
+  - **Only a generic profile protects it:** delete `DEFPROF`, and change the `PERMIT` to name
+    the generic profile, with the `GENERIC` operand. That also grants READ on every other
+    `IRR.DIGTCERT` resource the generic profile protects.
+  - The job's own comments say the same. The corrected guide covers it in Sections 1 and 4.
 
 ## Quick start
 
