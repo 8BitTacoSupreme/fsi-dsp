@@ -135,7 +135,8 @@ approval_gates_all:
   - >-
     {{ ('SECURITY  review + submit ' ~ stage_cntl ~ '(RACFRING): key ring ' ~ racf_keyring
     ~ ' + IRR.DIGTCERT.LISTRING READ (profile defined if absent; if only a generic profile'
-    ~ ' covers it today, delete step DEFPROF first, see the job comments)') if (racf_keyring_enabled | bool) else '' }}
+    ~ ' covers it today, delete step DEFPROF and change the PERMIT to name that generic profile,'
+    ~ ' with GENERIC; see the job comments)') if (racf_keyring_enabled | bool) else '' }}
   - "SYSPROG   review + submit {{ stage_cntl }}(PROCCOPY): {{ stc_name }} into {{ target_proclib }}"
   - >-
     {{ network_gate_by_placement[cp_placement] if (cp_target | bool)
