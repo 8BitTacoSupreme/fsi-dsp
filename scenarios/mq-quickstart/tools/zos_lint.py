@@ -326,13 +326,18 @@ def lint_log4j2(path, text):
 
 
 # --- dispatch --------------------------------------------------------------------
+# Confluent's z/OS 8.1.0 launchers have no .sh suffix; without this they would
+# be skipped silently.
+LAUNCHERS = ("connect-distributed", "kafka-run-class")
+
+
 def kind_of(path):
     base = os.path.basename(path)
     if base.endswith(".properties"):
         return lint_properties
     if base.endswith(".env"):
         return lint_stdenv
-    if base.endswith(".sh"):
+    if base.endswith(".sh") or base in LAUNCHERS:
         return lint_script
     if base.endswith(".jcl"):
         return lint_jcl

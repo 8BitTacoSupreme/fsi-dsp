@@ -121,18 +121,20 @@ if [[ ! -f "${CONNECT_TARBALL}" ]]; then
 else
   listing=$'\n'"$(tar -tzf "${CONNECT_TARBALL}" 2>/dev/null || true)"$'\n'
   absent=""
-  for path in bin/connect-distributed.sh bin/kafka-run-class.sh; do
+  # The real 8.1.0 layout: extensionless launchers and etc/kafka/. Exact-line
+  # match, so bin/connect-distributed.sh (the doc page's name) does not count.
+  for path in bin/connect-distributed bin/kafka-run-class; do
     case "${listing}" in
       *$'\n'"${CONNECT_TOPDIR}/${path}"$'\n'*) ;;
       *) absent="${absent} ${CONNECT_TOPDIR}/${path}" ;;
     esac
   done
   case "${listing}" in
-    *$'\n'"${CONNECT_TOPDIR}/config/"*) ;;
-    *) absent="${absent} ${CONNECT_TOPDIR}/config/" ;;
+    *$'\n'"${CONNECT_TOPDIR}/etc/kafka/"*) ;;
+    *) absent="${absent} ${CONNECT_TOPDIR}/etc/kafka/" ;;
   esac
   if [[ -z "${absent}" ]]; then
-    ok "Connect tarball" "$(basename "${CONNECT_TARBALL}") has ${CONNECT_TOPDIR}/bin and config/"
+    ok "Connect tarball" "$(basename "${CONNECT_TARBALL}") has ${CONNECT_TOPDIR}/bin/ and etc/kafka/"
   else
     fail "Connect tarball" "missing${absent}; is connect_tarball_topdir right for this build?"
   fi

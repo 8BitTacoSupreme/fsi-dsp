@@ -1,12 +1,13 @@
-"""zos_lint must reject each defect where the guide (or upstream Kafka) ships it,
-and accept what the playbook renders.
+"""zos_lint must reject each defect where the guide (or upstream Kafka, or
+Confluent's z/OS build) ships it, and accept what the playbook renders.
 
 The guide fixtures are verbatim excerpts of reference/connect-on-z-quickstart-2025-08.pdf;
-the upstream fixtures are apache/kafka 4.1 files.
+the upstream fixtures are apache/kafka 4.1 files; the confluent-zos fixtures are
+the real launchers from Confluent's Connect on z/OS 8.1.0 tarball.
 """
 import pytest
 
-from conftest import FIXTURES
+from conftest import CONFLUENT_ZOS, FIXTURES, TOPDIR
 
 GUIDE = FIXTURES / "guide"
 UPSTREAM = FIXTURES / "upstream"
@@ -56,6 +57,14 @@ def test_rule_fires_on_upstream_file(zos_lint, name, rule):
     assert rule in rules_for(zos_lint, UPSTREAM / name)
 
 
+# The real launchers have no .sh suffix. rules_for() asserts the file was
+# examined, so this also proves kind_of() lints extensionless launchers.
+@pytest.mark.parametrize("script", ["bin/connect-distributed", "bin/kafka-run-class"])
+def test_s2_fires_on_confluent_zos_launcher(zos_lint, script):
+    assert (CONFLUENT_ZOS / script).read_text().startswith("#!/bin/bash\n")
+    assert "S2" in rules_for(zos_lint, CONFLUENT_ZOS / script)
+
+
 # Rules for IBM/Kafka constraints the guide happens not to violate: synthetic known-bad input.
 SYNTHETIC = [
     ("p2.properties", "listeners=http://0.0.0.0:8083 \n", "P2"),
@@ -84,7 +93,7 @@ def test_rule_fires_on_synthetic_bad_input(zos_lint, tmp_path, name, text, rule)
 def test_rendered_output_is_clean(zos_lint, rendered):
     checked, findings = zos_lint.lint_paths([
         str(rendered / "rendered"), str(rendered / "jcl"), str(rendered / "connectors"),
-        str(rendered / "build" / "confluent-connect-zos" / "bin"),
+        str(rendered / "build" / TOPDIR / "bin"),
     ])
     assert checked == 11, "expected 4 rendered + 4 JCL + 1 connector + 2 launcher scripts, got %d" % checked
     assert findings == [], "\n".join(str(f) for f in findings)

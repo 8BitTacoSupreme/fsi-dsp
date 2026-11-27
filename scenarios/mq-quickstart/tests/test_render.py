@@ -263,7 +263,7 @@ def test_bundle_keeps_exec_bits_shebangs_and_binary_jars(rendered, tmp_path):
     assert raw[257:265] == b"ustar\x0000", "first header is not POSIX ustar: %r" % raw[257:265]
     with tarfile.open(rendered / "connect-zos-bundle.tar") as bundle:
         assert not any(m.pax_headers for m in bundle.getmembers()), "bundle carries pax headers"
-        for script in ("bin/connect-distributed.sh", "bin/kafka-run-class.sh"):
+        for script in ("bin/connect-distributed", "bin/kafka-run-class"):
             member = bundle.getmember(TOPDIR + "/" + script)
             assert member.mode & 0o111, "%s lost its exec bits: %o" % (script, member.mode)
             assert bundle.extractfile(member).readline() == b"#!/usr/lpp/IBM/foz/v1r1/bin/bash\n"

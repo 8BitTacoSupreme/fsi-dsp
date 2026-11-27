@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from conftest import FIXTURES, SCENARIO, build_fake_archives, fake_keystore, fake_rest_files, run_site
+from conftest import FIXTURES, SCENARIO, TOPDIR, build_fake_archives, fake_keystore, fake_rest_files, run_site
 
 GOOD = FIXTURES / "zos" / "good"
 CP_BROKERS = "kafka-0.cp.test:9093,kafka-1.cp.test:9093"
@@ -61,7 +61,7 @@ def run(zos_dir, archives, **overrides):
         "MQ_JARS": "com.ibm.mq.allclient.jar",
         "KAFKA_TARGET": "cp", "CP_PLACEMENT": "same_cec",
         "KAFKA_BOOTSTRAP": CP_BROKERS, "KAFKA_CLIENT_KEYSTORE": str(keystore),
-        "CONNECT_TARBALL": str(tarball), "CONNECT_TOPDIR": "confluent-connect-zos",
+        "CONNECT_TARBALL": str(tarball), "CONNECT_TOPDIR": TOPDIR,
         "CONNECTOR_ZIPS": str(connector), "ZIIP_CONFIRMED": "no",
     }
     env.update(overrides)
@@ -209,14 +209,22 @@ def test_ziip_assertion_downgrades_to_warn_and_says_so(zos, archives):
     assert any(line.startswith("[WARN] zIIP — not observed") and "ASSERTED" in line for line in lines)
 
 
-def test_tarball_without_the_documented_layout_fails(zos, tmp_path, archives):
+def test_tarball_with_the_apache_layout_fails(zos, tmp_path, archives):
+    # The layout Confluent's z/OS page documents (bin/*.sh, config/), under the
+    # real top directory: the real 8.1.0 archive has none of these paths.
     import tarfile
-    bad = tmp_path / "wrong-layout.tar.gz"
+    bad = tmp_path / "apache-layout.tar.gz"
     with tarfile.open(bad, "w:gz") as tar:
-        tar.add(str(GOOD / "README"), arcname="confluent-connect-8.1.0/README")
+        for name in ("bin/connect-distributed.sh", "bin/kafka-run-class.sh", "config/connect-distributed.properties"):
+            tar.add(str(GOOD / "README"), arcname=TOPDIR + "/" + name)
     proc, lines = run(zos, archives, CONNECT_TARBALL=str(bad))
-    assert proc.returncode == 1
-    assert fails(lines)[0].startswith("[FAIL] Connect tarball — missing confluent-connect-zos/bin/connect-distributed.sh")
+    assert proc.returncode == 1, proc.stdout
+    failed = fails(lines)
+    assert len(failed) == 1, "\n".join(failed)
+    assert failed[0].startswith("[FAIL] Connect tarball — missing "), failed[0]
+    named = failed[0].split(" — missing ", 1)[1].split(";", 1)[0].split()
+    assert sorted(named) == sorted([TOPDIR + "/bin/connect-distributed", TOPDIR + "/bin/kafka-run-class",
+                                    TOPDIR + "/etc/kafka/"]), failed[0]
 
 
 def test_missing_input_is_a_usage_error(zos, archives):

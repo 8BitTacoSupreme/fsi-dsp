@@ -1,0 +1,7 @@
+confluent-connect-8.1.0-zOS/
+confluent-connect-8.1.0-zOS/bin/
+confluent-connect-8.1.0-zOS/bin/connect-distributed
+confluent-connect-8.1.0-zOS/bin/kafka-run-class
+confluent-connect-8.1.0-zOS/etc/kafka/
+confluent-connect-8.1.0-zOS/share/java/
+confluent-connect-8.1.0-zOS/share/java/kafka/

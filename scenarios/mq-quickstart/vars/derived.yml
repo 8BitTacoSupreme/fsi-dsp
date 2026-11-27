@@ -19,11 +19,14 @@ start_script_path: "{{ connect_bin_dir }}/start-connect.sh"
 stdout_path: "{{ connect_logs_dir }}/{{ stc_name | lower }}.out"
 stderr_path: "{{ connect_logs_dir }}/{{ stc_name | lower }}.err"
 
-# Confluent's Connect on z/OS page lists exactly these for iconv to IBM-1047.
-# Everything else in the tarball (jars, share/) must stay binary.
+# The two launchers the worker runs, converted to IBM-1047. These are the real
+# 8.1.0 names (tests/fixtures/confluent-zos/layout.txt). Confluent's Connect on
+# z/OS page lists bin/connect-distributed.sh and bin/kafka-run-class.sh, which
+# the archive does not have. Everything else in the tarball (jars, share/) must
+# stay binary.
 connect_scripts_to_convert:
-  - bin/connect-distributed.sh
-  - bin/kafka-run-class.sh
+  - bin/connect-distributed
+  - bin/kafka-run-class
 
 # --- Staging data sets (installer's own HLQ; no approval needed) -------------
 stage_cntl: "{{ stage_hlq }}.{{ stc_name }}.CNTL"
