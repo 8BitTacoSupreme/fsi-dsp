@@ -411,6 +411,16 @@ The fix:
 - The README now says 189 tests and 31 more mutants (M1-M28 plus these 3), and its `test_guide.py` description includes the new test.
 - **Full suite after the fix:** `189 passed in 153.05s`. `git status` is clean apart from the pre-existing untracked files and this directory.
 
+**User-requested follow-up, ff1e868 (docs only).** This records the generic-profile lockout risk of RACFRING's DEFPROF step as a pre-flight consideration. Neither the README nor the guide had a gotchas list, and git history shows mq-quickstart never had one.
+
+- **README:** a new "Pre-flight considerations" section under Steps, linked from the RACF row.
+- **Guide:** a Section 1 prerequisite, and in Section 4, Step 1:
+  - the `RLIST FACILITY IRR.DIGTCERT.LISTRING` checks, plain and `GENERIC`
+  - what to do in each case
+- **Sources:** the IBM z/OS 3.1 RLIST page. On `GENERIC`: "the generic profile that most closely matches a resource name" and "RACF ignores a discrete profile". The plain form lists the discrete profile, else the best-fit generic.
+- **Left out:** `RDEFINE … FROM()` as an alternative remedy. What it copies (UACC in particular) was not confirmed.
+- **Tests:** `test_guide.py` 4 passed (`extracted 8, checked 8, findings 0`). No test reads the README.
+
 ## Self-Check: PASSED
 
 - **Files:** all 11 created files checked exist (FOUND), including the two tests, the confluent-zos fixtures, the guide-revised KAFCONN.jcl and README, both reference files, and this SUMMARY.
