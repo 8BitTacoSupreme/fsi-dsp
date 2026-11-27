@@ -426,6 +426,10 @@ The fix:
 - **Test first:** `test_racfring_defines_the_listring_profile_in_its_own_step` was changed to pin the new line, and failed against the old text ("1 failed, 31 deselected"; gates.txt still ended "(profile defined if absent)"). After the change: 1 passed.
 - **Full suite:** `189 passed in 148.54s`. ansible-lint: 0 failures in 8 files. `--syntax-check` passed.
 
+**Correction, d5c53e1.** 82789ee named only half the fix. Step TSO's PERMIT names the discrete profile, so with DEFPROF deleted it fails (ICH06004I), and IKJEFT1B ends the step before the RACLIST refreshes. A side agent caught this. The line now ends "delete step DEFPROF and change the PERMIT to name that generic profile, with GENERIC; see the job comments)", which matches the README and the job comments.
+
+- **Test first:** the pinned line was updated and failed against the half-fix text ("1 failed, 31 deselected"). After the change: `189 passed in 147.41s`. ansible-lint: 0 failures. `--syntax-check` passed.
+
 ## Self-Check: PASSED
 
 - **Files:** all 11 created files checked exist (FOUND), including the two tests, the confluent-zos fixtures, the guide-revised KAFCONN.jcl and README, both reference files, and this SUMMARY.
