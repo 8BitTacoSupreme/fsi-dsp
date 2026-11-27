@@ -421,6 +421,11 @@ The fix:
 - **Left out:** `RDEFINE … FROM()` as an alternative remedy. What it copies (UACC in particular) was not confirmed.
 - **Tests:** `test_guide.py` 4 passed (`extracted 8, checked 8, findings 0`). No test reads the README.
 
+**User-requested follow-up, 82789ee.** The same check is now on the RACFRING line of `gates.txt`, which the security team works from and the stage play prints. The line in `vars/derived.yml` now ends "(profile defined if absent; if only a generic profile covers it today, delete step DEFPROF first, see the job comments)".
+
+- **Test first:** `test_racfring_defines_the_listring_profile_in_its_own_step` was changed to pin the new line, and failed against the old text ("1 failed, 31 deselected"; gates.txt still ended "(profile defined if absent)"). After the change: 1 passed.
+- **Full suite:** `189 passed in 148.54s`. ansible-lint: 0 failures in 8 files. `--syntax-check` passed.
+
 ## Self-Check: PASSED
 
 - **Files:** all 11 created files checked exist (FOUND), including the two tests, the confluent-zos fixtures, the guide-revised KAFCONN.jcl and README, both reference files, and this SUMMARY.
