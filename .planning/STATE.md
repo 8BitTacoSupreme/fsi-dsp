@@ -12,7 +12,7 @@ See: .planning/PROJECT.md (updated 2026-05-21)
 Phase: 17 of 17 (FSI-Hardened Confluent-on-LinuxONE Accelerator)
 Plan: Tracked as quick task
 Status: Complete
-Last activity: 2026-05-22 — Executed quick task 260522-kjt: added layers/05-flink to accelerators/confluent-on-linuxone/ (8 tasks, 28 files, 7 commits)
+Last activity: 2026-11-27 — Executed quick task 261127-jcd: fixed scenarios/mq-quickstart against the real Connect on z/OS 8.1.0 tarball, centralized the license, linted and corrected the revised guide (4 commits on fix/mq-quickstart-real-tarball, not pushed)
 
 Progress: [██████████] 100%
 
@@ -49,6 +49,7 @@ Decisions are logged in PROJECT.md Key Decisions table. Recent:
 |---|-------------|------|--------|-----------|
 | 260521-26u | FSI-hardened Confluent-on-LinuxONE accelerator — fork Mondics runbook + 4 hardening layers | 2026-05-21 | c511571 | [260521-26u-build-accelerators-confluent-on-linuxone](./quick/260521-26u-build-accelerators-confluent-on-linuxone/) |
 | 260522-kjt | Add Apache Flink as layer 05 of the confluent-on-linuxone accelerator | 2026-05-22 | e4b08da | [260522-kjt-add-apache-flink-as-layer-05-of-the-conf](./quick/260522-kjt-add-apache-flink-as-layer-05-of-the-conf/) |
+| 261127-jcd | Fix mq-quickstart against the real Connect on z/OS 8.1.0 tarball; centralize the license; lint and correct the revised guide | 2026-11-27 | 31c654d | [261127-jcd-fix-mq-quickstart-against-the-real-conne](./quick/261127-jcd-fix-mq-quickstart-against-the-real-conne/) |
 
 ## Session Continuity
 
