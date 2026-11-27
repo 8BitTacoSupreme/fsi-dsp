@@ -44,7 +44,10 @@ def test_register_presents_the_controller_certificate(tmp_path, pki):
     put = [r for r in api.requests if r["method"] == "PUT"]
     assert [r["path"] for r in put] == ["/connectors/mq-zos-source-transaction/config"]
     assert put[0]["client_cn"] == "ansible-controller"
-    assert json.loads(put[0]["body"])["mq.transport.type"] == "bindings"
+    body = json.loads(put[0]["body"])
+    assert body["mq.transport.type"] == "bindings"
+    # The license lives in the worker; the body is stored in the configs topic.
+    assert not [k for k in body if k == "confluent.license" or k.startswith("confluent.topic.")], sorted(body)
 
 
 def test_register_with_a_certificate_from_another_ca_fails(tmp_path, pki):

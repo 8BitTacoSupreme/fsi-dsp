@@ -2,11 +2,13 @@
 # =============================================================================
 # zos_lint.py — reject the Connect on Z quickstart's known defects in generated files
 # =============================================================================
-# Every rule here exists because the original quickstart (reference/*.pdf) ships
-# the defect, and each one fails late and far away on z/OS: at S KAFCONN, at
-# first connector start, or only when the keyring is read. The build play runs
-# this over out/<host>/ before anything is copied to z/OS. tests/test_lint.py
-# proves every rule fires on a verbatim excerpt of the guide.
+# Every rule here exists because the original quickstart or its 2026-11
+# revision (reference/*.pdf) ships the defect, or the IBM/Kafka constraint
+# behind it. Each one fails late and far away on z/OS: at S KAFCONN, at first
+# connector start, or only when the keyring is read. The build play runs this
+# over out/<host>/ before anything is copied to z/OS. tests/test_lint.py proves
+# every rule fires on a verbatim excerpt of the guide that ships it, and pins
+# the exact finding set on the revised guide.
 #
 #   tools/zos_lint.py PATH [PATH ...]      (files or directories)
 #
@@ -24,12 +26,14 @@ RULES = {
     "P3": "rest.port / rest.host.name were removed in Apache Kafka 3.0 and are ignored; use listeners=",
     "P4": "distributed worker is missing a required property",
     "P5": "property defined more than once (the last one silently wins)",
+    "P6": "ssl.*.location names a RACF key ring, but Kafka opens it as a file (DefaultSslEngineFactory); "
+          "trust the ring through -Djavax.net.ssl.trustStore in KAFKA_OPTS, keep keystores in files",
     "E1": "STDENV record is not NAME=VALUE starting in column 1 (no export, comments or blank records)",
     "E2": "'$' in STDENV: BPXBATCH does not expand variables, the literal text is passed",
     "E3": "STDENV value starts with a quote: BPXBATCH passes the quotes literally",
     "E4": "trailing blank in STDENV: kept in z/OS UNIX files, becomes part of the value",
     "E5": "STDENV variable defined more than once",
-    "E6": "STDENV sets a variable that is wrong here (not read by Connect, or breaks plugin isolation)",
+    "E6": "STDENV sets a variable that is ignored or harmful here",
     "E7": "HotSpot-only JVM flag: IBM Semeru/OpenJ9 silently ignores it",
     "E8": "-Xifa:off disables zIIP eligibility, the reason this scenario runs on Z",
     "E9": "STDENV is missing a required variable",
@@ -48,27 +52,39 @@ RULES = {
     "C2": "connector config value is not a string",
     "C3": "connector must use mq.transport.type=bindings (the reason this scenario runs on Z)",
     "C4": "connector config is missing a required key",
+    "C5": "connector config carries a license or credential; it is stored in the Connect configs topic, "
+          "so it belongs in the worker config",
     "L1": "log4j2 Console appender needs charset IBM-1047 on z/OS (Confluent Connect on z/OS)",
 }
 
 WORKER_REQUIRED = (
     "bootstrap.servers", "group.id", "config.storage.topic", "offset.storage.topic",
     "status.storage.topic", "plugin.path", "listeners",
+    # Presence only: an empty value is an explicit trial (centralized license).
+    "confluent.license",
 )
 STDENV_REQUIRED = (
     "JAVA_HOME", "PATH", "LIBPATH", "KAFKA_HEAP_OPTS", "KAFKA_JVM_PERFORMANCE_OPTS",
     "KAFKA_LOG4J_OPTS", "LOG_DIR",
 )
-STDENV_FORBIDDEN = ("KAFKA_CONNECT_PLUGINS", "CLASSPATH", "LOG4J_CONFIGURATION_FILE")
+STDENV_FORBIDDEN = {
+    "KAFKA_CONNECT_PLUGINS": "nothing reads it; use plugin.path",
+    "CLASSPATH": "breaks plugin isolation; put the MQ jar in each connector's lib/",
+    "LOG4J_CONFIGURATION_FILE": (
+        "Log4j reads it, but bin/connect-distributed sets -Dlog4j2.configurationFile when "
+        "KAFKA_LOG4J_OPTS is unset, and Log4j ranks that system property above the environment "
+        "variable; set KAFKA_LOG4J_OPTS"),
+}
 HOTSPOT_FLAGS = (
     "-XX:+UseG1GC", "-XX:+UseStringDeduplication", "-XX:MaxGCPauseMillis",
     "-XX:InitiatingHeapOccupancyPercent", "-XX:+ExplicitGCInvokesConcurrent", "-XX:MaxInlineLevel",
 )
 CONNECTOR_REQUIRED = (
     "connector.class", "mq.queue.manager", "mq.transport.type", "jms.destination.name",
-    "confluent.topic.bootstrap.servers",
 )
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# Any client prefix: ssl.*, producer.ssl.*, listeners.https.ssl.*, confluent.topic.ssl.*
+SSL_STORE_LOCATION = re.compile(r"(^|\.)ssl\.(keystore|truststore)\.location$")
 
 
 class Finding(object):
@@ -96,6 +112,8 @@ def lint_properties(path, text):
             out.append(Finding("P1", path, n, "%s=%r" % (key, value)))
         if key in ("rest.port", "rest.host.name"):
             out.append(Finding("P3", path, n, key))
+        if SSL_STORE_LOCATION.search(key) and value.lower().startswith("safkeyring"):
+            out.append(Finding("P6", path, n, "%s=%s" % (key, value)))
         if key in seen:
             out.append(Finding("P5", path, n, "%s (first on line %d)" % (key, seen[key])))
         seen.setdefault(key, n)
@@ -130,7 +148,7 @@ def lint_stdenv(path, text):
             out.append(Finding("E5", path, n, name))
         seen[name] = value
         if name in STDENV_FORBIDDEN:
-            out.append(Finding("E6", path, n, name))
+            out.append(Finding("E6", path, n, "%s (%s)" % (name, STDENV_FORBIDDEN[name])))
         for flag in HOTSPOT_FLAGS:
             if flag in value:
                 out.append(Finding("E7", path, n, "%s in %s" % (flag, name)))
@@ -312,10 +330,18 @@ def lint_connector(path, text):
             out.append(Finding("C2", path, 0, key))
     if cfg.get("mq.transport.type") != "bindings":
         out.append(Finding("C3", path, 0, repr(cfg.get("mq.transport.type"))))
-    required = CONNECTOR_REQUIRED + (("topics",) if "Sink" in cfg.get("connector.class", "") else ("kafka.topic",))
+    sink = "Sink" in cfg.get("connector.class", "")
+    required = CONNECTOR_REQUIRED + (("topics",) if sink else ("kafka.topic",))
     for key in required:
         if key not in cfg:
             out.append(Finding("C4", path, 0, key))
+    if sink and "mq.hostname" not in cfg and "mq.connection.list" not in cfg:
+        out.append(Finding("C4", path, 0, "mq.hostname or mq.connection.list "
+                                          "(the IBM MQ Sink config reference requires one and makes no "
+                                          "exception for bindings)"))
+    for key in cfg:
+        if key == "confluent.license" or key.endswith(".password") or key.endswith("sasl.jaas.config"):
+            out.append(Finding("C5", path, 0, key))
     return out
 
 

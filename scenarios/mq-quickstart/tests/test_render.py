@@ -81,25 +81,29 @@ def test_worker_uses_listeners_and_prefixed_security(rendered):
     assert "plugin.path=/u/kafconn/plugins" in props
 
 
-def test_cp_license_client_uses_the_same_mtls_identity(rendered):
-    config = source_connector(rendered)
-    assert config["confluent.topic.bootstrap.servers"] == "kafka-0.cp.test:9093,kafka-1.cp.test:9093"
-    assert config["confluent.topic.security.protocol"] == "SSL"
-    assert config["confluent.topic.ssl.keystore.type"] == "PKCS12"
-    assert config["confluent.topic.ssl.keystore.location"] == KEYSTORE
-    assert config["confluent.topic.ssl.keystore.password"] == "TESTKSPW"
-    assert not [k for k in config if "sasl" in k]
-    assert all(isinstance(v, str) for v in config.values())
+def test_worker_carries_the_license_and_its_mtls_client(rendered):
+    # Centralized license (Confluent license page): the worker injects it into
+    # each licensed connector, so PUT bodies carry neither it nor credentials.
+    props = read(rendered, "rendered/connect-distributed.properties").splitlines()
+    assert "confluent.license=" in props  # empty in the test inputs: an explicit trial
+    assert "confluent.topic.bootstrap.servers=kafka-0.cp.test:9093,kafka-1.cp.test:9093" in props
+    assert "confluent.topic.replication.factor=3" in props
+    assert "confluent.topic.security.protocol=SSL" in props
+    assert "confluent.topic.ssl.keystore.type=PKCS12" in props
+    assert "confluent.topic.ssl.keystore.location=" + KEYSTORE in props
+    assert "confluent.topic.ssl.keystore.password=TESTKSPW" in props
+    assert "confluent.topic.ssl.endpoint.identification.algorithm=https" in props
+    assert not [p for p in props if "sasl" in p]
 
 
 def test_backslash_in_a_secret_survives_properties_parsing(tmp_path):
-    # Java .properties reads "\x" as an escape; the JSON body needs no doubling.
-    proc, out = run_build(tmp_path, json.dumps({"kafka_keystore_password": "pa\\ss"}))
+    # Java .properties reads "\x" as an escape, so every value is doubled.
+    proc, out = run_build(tmp_path, json.dumps({"kafka_keystore_password": "pa\\ss", "confluent_license": "lic\\ense"}))
     assert proc.returncode == 0, proc.stdout[-3000:]
     props = read(out, "rendered/connect-distributed.properties").splitlines()
-    for prefix in CLIENT_PREFIXES:
+    for prefix in CLIENT_PREFIXES + ("confluent.topic.",):
         assert prefix + "ssl.keystore.password=pa\\\\ss" in props
-    assert source_connector(out)["confluent.topic.ssl.keystore.password"] == "pa\\ss"
+    assert "confluent.license=lic\\\\ense" in props
 
 
 def test_cc_target_keeps_the_api_key_path(tmp_path):
@@ -112,10 +116,29 @@ def test_cc_target_keeps_the_api_key_path(tmp_path):
     assert any(p.startswith("sasl.jaas.config=") and 'username="TESTKEY"' in p for p in props)
     # No Kafka client keystore; the REST listener's own stores are listeners.https.*
     assert not [p for p in props if "ssl.keystore" in p and not p.startswith("listeners.https.")]
+    # The license client authenticates with the same API key, from the worker.
+    assert "confluent.topic.security.protocol=SASL_SSL" in props
+    assert any(p.startswith("confluent.topic.sasl.jaas.config=") and 'password="TESTSECRET"' in p for p in props)
     config = source_connector(out)
-    assert config["confluent.topic.security.protocol"] == "SASL_SSL"
-    assert 'password="TESTSECRET"' in config["confluent.topic.sasl.jaas.config"]
     assert not [k for k in config if "keystore" in k]
+
+
+@pytest.mark.parametrize("target", ["cp", "cc"])
+def test_connector_bodies_carry_no_license_or_credentials(tmp_path, target):
+    # PUT bodies are stored in the Connect configs topic, readable by anyone with
+    # read on it. Sink enabled so both bodies render.
+    _tar, zipfile_path = build_fake_archives(tmp_path / "sinkzip")
+    extra = ["mq_sink_connector_zip=%s" % zipfile_path] + ([CC_TARGET] if target == "cc" else [])
+    proc, out = run_build(tmp_path, *extra)
+    assert proc.returncode == 0, proc.stdout[-3000:]
+    bodies = sorted((out / "connectors").glob("*.json"))
+    assert [b.name for b in bodies] == ["mq-zos-sink-settlement.json", "mq-zos-source-transaction.json"]
+    for body in bodies:
+        config = json.loads(body.read_text())
+        leaked = [k for k in config if k == "confluent.license" or k.startswith("confluent.topic.")
+                  or k.endswith(".password") or k.endswith("sasl.jaas.config")]
+        assert not leaked, "%s carries %s" % (body.name, leaked)
+        assert all(isinstance(v, str) for v in config.values()), body.name
 
 
 RBAC_BINDINGS = [

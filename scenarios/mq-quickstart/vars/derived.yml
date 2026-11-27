@@ -92,9 +92,9 @@ zos_binary_stores: >-
          {'src': connect_rest_truststore, 'dest': zos_rest_truststore_path}]
         if (connect_rest_mtls | bool) else []) }}
 
-# Client security, one map per target, written out for every client prefix
-# (worker, producer., consumer., and the connectors' confluent.topic. license
-# client). Two top-level maps, not one nested map: Ansible renders a whole value
+# Client security, one map per target, written out for every client prefix in
+# the worker (unprefixed, producer., consumer., and confluent.topic. for the
+# license client). Two top-level maps, not one nested map: Ansible renders a whole value
 # when it is read, so a nested map would pull in the other target's undefined
 # vault variables. The keystore password doubles as the key password: Kafka
 # falls back to it when ssl.key.password is unset (DefaultSslEngineFactory).
@@ -110,9 +110,6 @@ kafka_security_cc:
   sasl.jaas.config: "{{ kafka_sasl_jaas_config }}"
   ssl.endpoint.identification.algorithm: https
 kafka_client_security: "{{ kafka_security_cp if (cp_target | bool) else kafka_security_cc }}"
-confluent_topic_security: >-
-  {{ dict(kafka_client_security.keys() | map('regex_replace', '^', 'confluent.topic.')
-     | zip(kafka_client_security.values() | map('string'))) }}
 
 # --- Switches ----------------------------------------------------------------------
 mq_sink_enabled: "{{ (mq_sink_connector_zip | default('')) | length > 0 }}"

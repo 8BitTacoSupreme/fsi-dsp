@@ -20,13 +20,10 @@ mq_source_config:
   jms.destination.name: "{{ mq_source_queue }}"
   jms.destination.type: queue
   kafka.topic: "{{ mq_source_topic }}"
-  # Premium connector: the license client keeps the license in _confluent-command
-  # and needs its own connection settings, including the confluent.topic.*
-  # security block (confluent_topic_security) when the brokers require TLS
-  # (IBM MQ Source config reference, "Confluent Platform license").
-  confluent.license: "{{ confluent_license }}"
-  confluent.topic.bootstrap.servers: "{{ kafka_bootstrap }}"
-  confluent.topic.replication.factor: "3"
+  # Premium connector, but no license here: confluent.license and the
+  # confluent.topic.* client settings are in the worker
+  # (templates/connect-distributed.properties.j2), which injects them when the
+  # connector starts. This body is stored in the configs topic.
 
 mq_sink_config:
   connector.class: io.confluent.connect.jms.IbmMqSinkConnector
@@ -40,16 +37,13 @@ mq_sink_config:
   mq.hostname: localhost
   jms.destination.name: "{{ mq_sink_queue }}"
   jms.destination.type: queue
-  confluent.license: "{{ confluent_license }}"
-  confluent.topic.bootstrap.servers: "{{ kafka_bootstrap }}"
-  confluent.topic.replication.factor: "3"
 
 mq_source_connector:
   name: "{{ mq_source_connector_name }}"
-  config: "{{ mq_source_config | combine(confluent_topic_security) }}"
+  config: "{{ mq_source_config }}"
 
 mq_sink_connector:
   name: "{{ mq_sink_connector_name }}"
-  config: "{{ mq_sink_config | combine(confluent_topic_security) }}"
+  config: "{{ mq_sink_config }}"
 
 mq_connectors: "{{ [mq_source_connector] + ([mq_sink_connector] if (mq_sink_enabled | bool) else []) }}"
