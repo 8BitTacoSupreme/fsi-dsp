@@ -322,8 +322,11 @@ def test_racfring_defines_the_listring_profile_in_its_own_step(rendered, zos_lin
     assert [c for c in commands[1] if c.startswith("PERMIT IRR.DIGTCERT.LISTRING ")], commands[1]
     assert "COND=" not in steps[1][0]
     gates = read(rendered, "gates.txt").splitlines()
+    # The security team works from gates.txt, so the generic-profile check is on
+    # the ticket line, not only in the README and the job comments.
     assert ("SECURITY  review + submit KAFUSER.KAFCONN.CNTL(RACFRING): key ring KAFCONN.RING + "
-            "IRR.DIGTCERT.LISTRING READ (profile defined if absent)") in gates
+            "IRR.DIGTCERT.LISTRING READ (profile defined if absent; if only a generic profile "
+            "covers it today, delete step DEFPROF first, see the job comments)") in gates, gates
 
 
 def test_jvm_default_truststore_drops_keyring(tmp_path):
