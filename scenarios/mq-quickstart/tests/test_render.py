@@ -294,6 +294,38 @@ def test_bundle_keeps_exec_bits_shebangs_and_binary_jars(rendered, tmp_path):
         assert bundle.getmember("plugins/" + PLUGIN + "/lib/kafka-connect-ibmmq-zos.jar").isfile()
 
 
+def jcl_steps(jcl):
+    """(EXEC line, SYSTSIN lines) for each step of a job."""
+    steps, instream = [], False
+    for line in jcl:
+        if instream:
+            if line.startswith(("/*", "//")):
+                instream = False
+            else:
+                steps[-1][1].append(line)
+                continue
+        if line.startswith("//") and not line.startswith("//*") and " EXEC " in line:
+            steps.append((line, []))
+        elif re.search(r"\bDD\s+\*", line):
+            instream = True
+    return steps
+
+
+def test_racfring_defines_the_listring_profile_in_its_own_step(rendered, zos_lint):
+    # PERMIT needs an existing profile (IBM: ICH06004I NOT DEFINED TO RACF,
+    # command processing stops), and IKJEFT1B ends the step at the first
+    # non-zero RC, so an already-defined profile must not share the PERMIT's step.
+    steps = jcl_steps(read(rendered, "jcl/RACFRING.jcl").splitlines())
+    assert [s[0].split()[1:3] for s in steps] == [["EXEC", "PGM=IKJEFT1B"]] * 2, [s[0] for s in steps]
+    commands = [[cmd for _n, cmd in zos_lint._tso_commands(list(enumerate(sysin, 1)))] for _exec, sysin in steps]
+    assert commands[0] == ["RDEFINE FACILITY IRR.DIGTCERT.LISTRING UACC(NONE)"]
+    assert [c for c in commands[1] if c.startswith("PERMIT IRR.DIGTCERT.LISTRING ")], commands[1]
+    assert "COND=" not in steps[1][0]
+    gates = read(rendered, "gates.txt").splitlines()
+    assert ("SECURITY  review + submit KAFUSER.KAFCONN.CNTL(RACFRING): key ring KAFCONN.RING + "
+            "IRR.DIGTCERT.LISTRING READ (profile defined if absent)") in gates
+
+
 def test_jvm_default_truststore_drops_keyring(tmp_path):
     proc, out = run_build(tmp_path, "tls_truststore=jvm_default")
     assert proc.returncode == 0, proc.stdout[-3000:]
