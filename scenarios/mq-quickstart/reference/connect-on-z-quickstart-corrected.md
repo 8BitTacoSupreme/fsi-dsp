@@ -314,7 +314,16 @@ sequential dataset name as its positional argument and specifies the certificate
 ### Step 1: Add Broker CA, Create Key Ring, and Grant LISTRING Access
 
 Stage the PEM-encoded broker CA certificate into a cataloged VB sequential dataset (e.g.,
-`KAFUSER.KAFCONN.CACERT`), then have your security administrator execute:
+`KAFUSER.KAFCONN.CACERT`), then have your security administrator run two IKJEFT1B job steps.
+
+Job step 1 defines the LISTRING profile, on its own:
+
+```text
+RDEFINE FACILITY IRR.DIGTCERT.LISTRING UACC(NONE)
+```
+
+Job step 2 adds the CA, creates the ring and grants access. Give it no `COND=`, so it runs
+whatever step 1 returns.
 
 RACF Commands (TSO / IKJEFT1B)
 
@@ -328,17 +337,16 @@ RACDCERT ADDRING(KafkaRing) ID(KAFUSER)
 RACDCERT CONNECT(CERTAUTH LABEL('KAFKA.BROKER.ROOT.CA') +
   RING(KafkaRing) USAGE(CERTAUTH)) ID(KAFUSER)
 
-RDEFINE FACILITY IRR.DIGTCERT.LISTRING UACC(NONE)
 PERMIT IRR.DIGTCERT.LISTRING CLASS(FACILITY) ID(KAFUSER) ACCESS(READ)
 SETROPTS RACLIST(DIGTCERT DIGTRING FACILITY) REFRESH
 ```
 
 - `PERMIT` needs the profile to exist. On an undefined profile RACF issues
-  `ICH06004I ... NOT DEFINED TO RACF` and command processing stops. The `RDEFINE` defines it first.
+  `ICH06004I ... NOT DEFINED TO RACF` and command processing stops. Step 1 defines it first.
 - If the profile already exists, `RDEFINE` ends with `ICH10102I ... ALREADY DEFINED` and a non-zero
-  return code. Under IKJEFT1B that ends the job step before the `PERMIT` runs. So run the `RDEFINE`
-  in its own IKJEFT1B step, ahead of the step with the other commands.
-- If a generic `FACILITY` profile already covers `IRR.DIGTCERT.LISTRING`, skip the `RDEFINE`: a
+  return code. IKJEFT1B ends a step at the first non-zero return code, so an `RDEFINE` among the
+  step 2 commands would stop that step before the `PERMIT`. In its own step, it ends only step 1.
+- If a generic `FACILITY` profile already covers `IRR.DIGTCERT.LISTRING`, skip step 1: a
   discrete profile would override the generic one. Permit the generic profile instead, with the
   `GENERIC` operand.
 

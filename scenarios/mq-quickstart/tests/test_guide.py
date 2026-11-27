@@ -49,3 +49,16 @@ def test_header_records_the_source_pdf_sha256():
     recorded = re.search(r"sha256 `([0-9a-f]{64})`", GUIDE.read_text(encoding="utf-8"))
     assert recorded, "no sha256 in the guide header"
     assert recorded.group(1) == hashlib.sha256(PDF.read_bytes()).hexdigest()
+
+
+def test_listring_profile_is_defined_in_its_own_step():
+    # IKJEFT1B ends a step at the first non-zero command RC, and RDEFINE of a
+    # profile that already exists ends non-zero (ICH10102I). An RDEFINE among the
+    # racdcert.tso commands would skip the PERMIT and the refreshes after it.
+    text = GUIDE.read_text(encoding="utf-8")
+    tso = dict(BLOCK.findall(text))["racdcert.tso"]
+    assert "PERMIT IRR.DIGTCERT.LISTRING " in tso
+    assert "RDEFINE" not in tso, tso
+    own = re.search(r"^```text\nRDEFINE FACILITY IRR\.DIGTCERT\.LISTRING UACC\(NONE\)\n```$", text, re.M)
+    assert own, "no block that holds only the LISTRING RDEFINE"
+    assert own.start() < text.index("<!-- lint: racdcert.tso -->"), "the RDEFINE step must come first"

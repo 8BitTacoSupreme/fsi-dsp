@@ -338,7 +338,7 @@ Run from this directory with the Python that has ansible-core 2.16+ and the
 collection installed:
 
 ```bash
-python -m pytest tests -v        # 188 tests
+python -m pytest tests -v        # 189 tests
 ansible-playbook site.yml -i tests/fixtures/inventory.test.yml \
   -e @tests/fixtures/inputs.test.yml --syntax-check
 ansible-lint site.yml tasks vars
@@ -376,7 +376,10 @@ What the tests prove:
   extracted:
   - the names are exactly the expected 8;
   - all 8 are checked, with 0 findings;
-  - the header's sha256 matches the committed revised PDF.
+  - the header's sha256 matches the committed revised PDF;
+  - the LISTRING `RDEFINE` is a block of its own, ahead of the `racdcert.tso`
+    block, which has none: under IKJEFT1B an `RDEFINE` of an existing profile
+    would end the step before its `PERMIT`.
 - **`test_jcl_filter.py`:** every value length from 4 to 262 characters, in
   three statement layouts, reads back exactly through the linter's
   independent JCL reader.
@@ -455,10 +458,10 @@ What the tests prove:
 - **Mutation check:** 30 mutations for the original kit and 34 for the Kafka
   targets, each breaking one behavior under test in a scratch copy, all turned
   the suite red. A no-op control stayed green.
-  - 27 more cover the real tarball layout, the centralized license, the
+  - 31 more cover the real tarball layout, the centralized license, the
     revised-guide rules, RACFRING and the corrected guide.
   - Each one turned the suite red in the test written for that behavior, with
-    the same 188 tests collected as the green control.
+    the same number of tests collected as its green control.
   - A mutant whose anchor is missing aborts as a harness error and never counts
     as a pass.
 
