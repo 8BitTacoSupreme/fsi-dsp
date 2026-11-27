@@ -168,12 +168,12 @@
 - name: Unpack the Connect on z/OS tarball  # noqa: command-instead-of-module
   ansible.builtin.command:
     cmd: tar -xzf {{ connect_tarball | quote }} -C {{ (out_dir ~ '/build') | quote }}
-    creates: "{{ out_dir }}/build/{{ connect_tarball_topdir }}/bin/kafka-run-class.sh"
+    creates: "{{ out_dir }}/build/{{ connect_tarball_topdir }}/bin/kafka-run-class"
 
-- name: Assert the tarball has the layout Confluent documents
+- name: Assert the tarball has the real 8.1.0 layout (bin/ launchers, etc/kafka)
   ansible.builtin.stat:
     path: "{{ out_dir }}/build/{{ connect_tarball_topdir }}/{{ item }}"
-  loop: "{{ connect_scripts_to_convert + ['config'] }}"
+  loop: "{{ connect_scripts_to_convert + ['etc/kafka'] }}"
   register: _layout
   failed_when: not _layout.stat.exists
 
@@ -185,8 +185,9 @@
   loop: "{{ [mq_source_connector_zip] + ([mq_sink_connector_zip] if (mq_sink_enabled | bool) else []) }}"
 
 # Kafka's scripts start with #!/bin/bash, which z/OS does not have. The PROC
-# runs start-connect.sh under bash explicitly, but connect-distributed.sh
-# execs kafka-run-class.sh through its own shebang.
+# runs start-connect.sh under bash explicitly, but bin/connect-distributed
+# execs bin/kafka-run-class through its own shebang (line 76 of the real
+# 8.1.0 script).
 # mode is explicit. replace rewrites through a temp file, and ansible-core's
 # atomic_move chowns before it copies the mode, swallowing EPERM: when the
 # extracted file's group is one you are not in, the script ends up 0600 and
@@ -278,8 +279,8 @@
       - "{{ out_dir }}/rendered"
       - "{{ out_dir }}/jcl"
       - "{{ out_dir }}/connectors"
-      - "{{ out_dir }}/build/{{ connect_tarball_topdir }}/bin/connect-distributed.sh"
-      - "{{ out_dir }}/build/{{ connect_tarball_topdir }}/bin/kafka-run-class.sh"
+      - "{{ out_dir }}/build/{{ connect_tarball_topdir }}/bin/connect-distributed"
+      - "{{ out_dir }}/build/{{ connect_tarball_topdir }}/bin/kafka-run-class"
   register: _lint
   changed_when: false
   failed_when: _lint.rc != 0

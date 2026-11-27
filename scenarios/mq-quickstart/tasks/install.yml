@@ -4,8 +4,8 @@
 # =============================================================================
 # Encoding rules, per file:
 #   bundle (jars, share/, scripts)    binary transfer, extracted untagged
-#   bin/connect-distributed.sh,
-#   bin/kafka-run-class.sh            IBM-1047 (Confluent Connect on z/OS)
+#   bin/connect-distributed,
+#   bin/kafka-run-class               IBM-1047 (Confluent Connect on z/OS)
 #   connect-distributed.properties    connect_props_encoding (IBM-1047 per Confluent)
 #   connect.env (STDENV)              IBM-1047: BPXBATCH ends records at X'15'
 #   start-connect.sh                  IBM-1047, read by z/OS bash

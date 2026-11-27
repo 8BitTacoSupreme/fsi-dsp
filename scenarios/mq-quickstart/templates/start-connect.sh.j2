@@ -25,4 +25,4 @@ if [[ ! -r "${worker_props}" ]]; then
   exit 2
 fi
 
-exec "{{ connect_home }}/bin/connect-distributed.sh" "${worker_props}"
+exec "{{ connect_home }}/bin/connect-distributed" "${worker_props}"

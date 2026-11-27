@@ -19,6 +19,29 @@ Kafka: **Confluent Platform over mTLS** (the default; Linux on Z in the same
 CEC, an adjacent LinuxONE, or distributed on-prem) or **Confluent Cloud** over
 SASL_SSL with an API key.
 
+**z/OS level.** Confluent certifies Connect on z/OS with z/OS V2R4 only
+(Confluent's Connect on z/OS page, "Certified z/OS Version"), and IBM no longer
+services V2R4. The kit requires V2R5 or later because `ibm.ibm_zos_core` 2.1
+does. Whether Confluent supports this build on V2R5 or V3R1 is an open question
+for Confluent.
+
+**Tarball layout.** The real 8.1.0 archive unpacks to:
+
+- `confluent-connect-8.1.0-zOS/bin/connect-distributed`
+- `confluent-connect-8.1.0-zOS/bin/kafka-run-class`
+- `confluent-connect-8.1.0-zOS/etc/kafka/`
+
+There are no `.sh` scripts and no `config/` directory. The kit uses these
+paths. `tests/fixtures/confluent-zos/layout.txt`, copied from the real listing,
+keeps the kit and the archive in step.
+
+Confluent's z/OS page describes a different layout:
+
+- `bin/*.sh` scripts and `./config/`
+- `cd confluent-connect-zos`
+- `gunzip confluent-8.1.0-zOS.tar.gz`, which is not the archive's name
+  (`confluent-connect-8.1.0-zOS.tar.gz`)
+
 ## Why Connect on Z
 
 The Connect worker runs as a z/OS UNIX started task. Its Java work is
@@ -99,11 +122,11 @@ where it runs relative to this LPAR.
 
 | # | Step | Automated? | How | Owner |
 |---|---|---|---|---|
-| 0 | Preflight | Yes | `preflight.sh` over SSH. Remote checks: z/OS ≥ V2R5, Java 17+, bash, IBM Python 3.12+, ZOAU 1.4.x, MQ `java/lib` (libmqjbnd + jars), SCSQAUTH/SCSQANLE, codeset, free space, a TCP connection to every bootstrap broker, online zIIP. Controller checks: the tarball and zip layouts, on `cp` the client keystore, and on `mtls` the five REST API files | you |
+| 0 | Preflight | Yes | `preflight.sh` over SSH. Remote checks: z/OS ≥ V2R5 (Confluent certifies V2R4; see **z/OS level** above), Java 17+, bash, IBM Python 3.12+, ZOAU 1.4.x, MQ `java/lib` (libmqjbnd + jars), SCSQAUTH/SCSQANLE, codeset, free space, a TCP connection to every bootstrap broker, online zIIP. Controller checks: the tarball and zip layouts, on `cp` the client keystore, and on `mtls` the five REST API files | you |
 | 1 | Build | Yes, controller only | Unpack. Point the launcher shebangs at z/OS bash. Repack as ustar with `--no-xattrs`. Render every file, then lint it. Output goes to `out/<host>/` for review, with `gates.txt` and, on `cp`, `kafka/kafka-access.sh` | you |
 | 2 | Install | Yes | `zos_copy` the bundle in binary and extract it untagged. `zos_encode` the two launchers to IBM-1047. Symlink the MQ jars into each connector's `lib/`. Upload the config with per-file encoding. Copy the PKCS12 stores in binary (0600, tagged binary): the Kafka keystore on `cp`, the REST server keystore and client-CA truststore on `mtls` | you |
 | 3 | Stage | Yes, own HLQ | `zos_data_set` + `zos_copy` put the PROC and gated jobs in `<HLQ>.KAFCONN.CNTL` and the CA PEM in `<HLQ>.KAFCONN.CACERT`. The run then prints the ticket checklist and stops | you |
-| — | RACF | Generated, gated | `RACFSTC` (STARTED profile) and `RACFRING` (CA, key ring, `IRR.DIGTCERT.LISTRING`) | security team |
+| — | RACF | Generated, gated | `RACFSTC` (STARTED profile) and `RACFRING` (CA, key ring, `IRR.DIGTCERT.LISTRING`). Check for a generic LISTRING profile before submitting `RACFRING` (see [Pre-flight considerations](#pre-flight-considerations)) | security team |
 | — | PROCLIB | Generated, gated | `PROCCOPY` (IEBCOPY into the target PROCLIB) | systems programmer |
 | — | Network | Ticket | The path to every broker for `cp_placement` or Confluent Cloud (the preflight tests each one); inbound REST port (the start step tests it) | systems programmer (`same_cec`) or network team |
 | — | Kafka access | Generated, gated (`cp`) | `out/<host>/kafka/kafka-access.sh`: RBAC role bindings or ACLs for the worker principal | Kafka platform team |
@@ -112,6 +135,31 @@ where it runs relative to this LPAR.
 | 5 | Register | Yes | fsi-dsp `ansible/roles/cp_connect`, with the REST CA and this controller's client certificate on `mtls`: `PUT /connectors/{name}/config`, poll status, restart failed tasks | you |
 | 6 | Health | Yes | Every connector and task RUNNING, plus failure signatures in the STDOUT/STDERR log files | you |
 | 7 | Stop | On demand | `--tags stop` runs `zos_operator "P KAFCONN"` | you |
+
+### Pre-flight considerations
+
+`preflight.sh` runs as the installer's user ID and cannot check these. Settle them before the
+gated jobs are submitted.
+
+- **How `IRR.DIGTCERT.LISTRING` is protected today** (security team, before submitting
+  `RACFRING`).
+  - `RACFRING`'s first step, `DEFPROF`, defines `IRR.DIGTCERT.LISTRING` as a discrete
+    `FACILITY` profile with `UACC(NONE)`. The next step permits only the started task's user.
+  - RACF uses a discrete profile over any generic profile that covers the same resource. So if
+    a generic profile (for example `IRR.DIGTCERT.*`) protects that name today, every other user
+    ID that reads a key ring through it loses that access when `RACFRING`'s
+    `SETROPTS RACLIST(FACILITY) REFRESH` runs. Its TLS then fails the next time it reads its
+    ring.
+  - Check with `RLIST FACILITY IRR.DIGTCERT.LISTRING` (the discrete profile if there is one,
+    otherwise the generic one that protects it) and
+    `RLIST FACILITY IRR.DIGTCERT.LISTRING GENERIC` (the best-fit generic profile, ignoring any
+    discrete one).
+  - **A discrete profile exists, or no profile does:** submit `RACFRING` as generated. When the
+    profile exists, `DEFPROF` ends with `ICH10102I`, as expected.
+  - **Only a generic profile protects it:** delete `DEFPROF`, and change the `PERMIT` to name
+    the generic profile, with the `GENERIC` operand. That also grants READ on every other
+    `IRR.DIGTCERT` resource the generic profile protects.
+  - The job's own comments say the same. The corrected guide covers it in Sections 1 and 4.
 
 ## Quick start
 
@@ -197,9 +245,9 @@ breaks a rule.
 | BPXBATCH `SH` | Under `SH`, `/etc/profile` and `.profile` override STDENV | `PGM` | J6 |
 | `rest.port=8082`; "default 8082 for distributed" (also on Confluent's z/OS page) | `rest.port` was removed in Kafka 3.0 (present in `WorkerConfig` @2.8, gone @3.0) and is ignored; the listener default is `http://:8083` | `listeners=http://0.0.0.0:<port>` + `rest.advertised.*` | P3 |
 | `RACDCERT CERTAUTH ADD('label') DSN(…)` | `ADD()` takes the data set and the label goes in `WITHLABEL()`; there is no `DSN()` keyword. Input must be a cataloged VB sequential data set | Correct syntax; the PEM is staged as VB | J7 |
-| No permission to read the key ring | Reading your own ring needs READ on FACILITY `IRR.DIGTCERT.LISTRING` | `PERMIT` plus refreshes in RACFRING | — |
+| No permission to read the key ring | Reading your own ring needs READ on FACILITY `IRR.DIGTCERT.LISTRING`, and `PERMIT` fails on a profile that does not exist (`ICH06004I`, "command processing stops") | `RDEFINE FACILITY IRR.DIGTCERT.LISTRING UACC(NONE)` in its own IKJEFT1B step, then `PERMIT` plus refreshes in RACFRING | — |
 | `safkeyring://` without a protocol handler | On Semeru 17/21 that needs `java.protocol.handler.pkgs`; `safkeyringjce://` does not | `safkeyringjce://OWNER/RING` | — |
-| `producer.*` security commented out as "inherited"; no `confluent.topic.*` | Connect gives connector clients only their prefixed settings (Kafka 4.1 `Worker`), and the license client needs its own connection and security settings | One security block per target, written for the worker, `producer.`, `consumer.` and `confluent.topic.` | — |
+| `producer.*` security commented out as "inherited"; no `confluent.topic.*` | Connect gives connector producers and consumers only their prefixed settings (Kafka 4.1 `Worker`). The license client does inherit the worker's settings (Confluent's license page); only producers and consumers need prefixes | One security block per target, written for the worker, `producer.` and `consumer.`. The license and its `confluent.topic.*` block are set in the worker, not in the connector configs | P4, C5 |
 | `#!/bin/bash` in Kafka's scripts (the guide's own caveat) | z/OS has no `/bin/bash` | Shebangs rewritten during repack | S2 |
 | `POST` with a `{"name","config"}` wrapper | `PUT /connectors/{name}/config` takes the flat map and is create-or-update | Flat PUT bodies | C1 |
 | Logs to the JES spool; log4j2 without a charset | Confluent's z/OS page: spool truncation, unreadable logs | STDOUT/STDERR to z/OS UNIX files; IBM-1047 charset | L1 |
@@ -210,14 +258,56 @@ are converted to IBM-1047. Stock Java reads properties as ISO-8859-1, so the
 kit keeps that as an input (`connect_props_encoding`). The health check names
 "Missing required configuration" as the signature of the wrong choice.
 
+## The revised guide (2026-11)
+
+The revised guide is committed as
+[reference/connect-on-z-quickstart-revised-2026-11.pdf](reference/connect-on-z-quickstart-revised-2026-11.pdf)
+(sha256 `4b1e61c4…8df823`). Its code blocks are in `tests/fixtures/guide-revised/`,
+verbatim. `tests/test_lint.py` pins the exact rule set on each one.
+
+The finding counts depend on the rule set:
+
+| Guide | Before this change's rules | With this change's rules |
+|---|---|---|
+| Original (2025-08), `tests/fixtures/guide/` | 101 findings | 102 (adds P4 `confluent.license`) |
+| Revised (2026-11), `tests/fixtures/guide-revised/` | 11 findings | 15 |
+
+On the revised guide, the two connector C4 findings for
+`confluent.topic.bootstrap.servers` go, because the license now belongs in the
+worker. These remain:
+
+| Rule | Count | Revised-guide defect |
+|---|---|---|
+| P6 | 4 | `ssl.truststore.location=safkeyringjce://…` on the worker, `producer.`, `consumer.` and `confluent.topic.`. Kafka opens it as a file (`DefaultSslEngineFactory` line 373), so the worker fails at startup |
+| J1, J5 | 3, 1 | The PROC's PARM line ends in column 74, so the script path is cut. Both PATHMODE lines end in column 72 |
+| P4 | 2 | No `listeners`: the `curl` commands use HTTPS with client certificates, but no HTTPS listener is configured. No `confluent.license` anywhere |
+| C4 | 1 | The sink has neither `mq.hostname` nor `mq.connection.list`, which the IBM MQ Sink config reference requires |
+| E6 | 1 | `LOG4J_CONFIGURATION_FILE` has no effect. `bin/connect-distributed` sets `-Dlog4j2.configurationFile` when `KAFKA_LOG4J_OPTS` is unset, and Log4j ranks system properties above environment variables |
+| E9 | 3 | STDENV lacks `PATH`, `KAFKA_LOG4J_OPTS` and `LOG_DIR` |
+
+No rule catches these, but the corrected guide fixes them:
+
+- It links three MQ jars; Confluent says copy only `com.ibm.mq.allclient.jar`.
+- It configures the shipped `etc/kafka/connect-distributed.properties` without
+  saying to replace its contents. An edit leaves the shipped
+  `confluent.topic.replication.factor=1`.
+- It says the license client does not inherit the worker's settings.
+- It runs `PERMIT IRR.DIGTCERT.LISTRING` without defining the profile.
+
+[reference/connect-on-z-quickstart-corrected.md](reference/connect-on-z-quickstart-corrected.md)
+is the revised guide with those defects fixed. It keeps the revised structure
+and wording, and ends with "Changes from the revised PDF", which gives the
+evidence for each change. `tests/test_guide.py` lints its 8 marked blocks with
+this kit's linter: 0 findings.
+
 ## Delivery semantics and FSI notes
 
 - **At-least-once.** Exactly-once on the MQ source needs connector 13.x, a
   state topic and one task; the z/OS-certified source is 12.1.1. Regulatory
   consumers must be idempotent: dedupe on a business key, not on offsets.
 - **Confluent Platform authenticates with mTLS**, as the FSI canon asks.
-  - The worker, its producers and consumers, and the connectors' license
-    client share one PKCS12 client keystore. Trust comes from the RACF key ring.
+  - The worker, its producers and consumers, and the worker's license client
+    share one PKCS12 client keystore. Trust comes from the RACF key ring.
   - The private key sits in a z/OS UNIX file (0600, owned by the started task's
     user), not in RACF or ICSF. Kafka opens `ssl.keystore.location` as a plain
     file path (Kafka 4.1 `DefaultSslEngineFactory`), so a `safkeyringjce://`
@@ -233,10 +323,18 @@ kit keeps that as an input (`connect_props_encoding`). The health check names
 - **Secrets on both targets:**
   - Secrets live in Ansible Vault.
   - Rendered files are 0600 under `out/` (gitignored).
-  - The connector config, with the license client's credentials, is stored in
-    the `-configs` topic. Since CP 8.0.1, REST responses mask password fields.
-- **License:** an empty `confluent.license` runs the premium connectors on a
-  30-day trial on either target.
+  - Connector configs are stored in the `-configs` topic. They no longer carry
+    the license or the license client's credentials, which are in the worker
+    properties (0600). The build's C5 rule rejects a connector config that
+    carries a license, a `*.password` or a `sasl.jaas.config`. Since CP 8.0.1,
+    REST responses mask password fields.
+- **License:** set once, in the worker (Confluent's centralized license). The
+  worker injects it into each licensed connector when the connector starts.
+  - An empty `confluent.license` runs the premium connectors on a 30-day trial
+    on either target.
+  - A license change takes a rolling worker restart, not a connector PUT.
+  - Not verified: that the z/OS build applies the centralized license at
+    runtime.
 - **Converters are `StringConverter`**, as in the guide. Production canon is
   Avro or Protobuf with Schema Registry.
 - **The Connect REST API serves HTTPS and requires a client certificate**
@@ -265,7 +363,7 @@ Run from this directory with the Python that has ansible-core 2.16+ and the
 collection installed:
 
 ```bash
-python -m pytest tests -v        # 152 tests
+python -m pytest tests -v        # 189 tests
 ansible-playbook site.yml -i tests/fixtures/inventory.test.yml \
   -e @tests/fixtures/inputs.test.yml --syntax-check
 ansible-lint site.yml tasks vars
@@ -278,22 +376,56 @@ What the tests prove:
 - **`test_lint.py`:**
   - Every rule fires on its guide excerpt or upstream file. The guide PROC's
     PARM is measured at 165 characters; its orphan symbolics are named.
+  - S2 fires on Confluent's real z/OS launchers, which have no `.sh` suffix, so
+    the linter is proven to examine them.
+  - On the revised guide, each of the 7 excerpts fires exactly its expected
+    rule set (15 findings in all), and each revised-guide defect has its own
+    test.
+  - Synthetic inputs cover the rest:
+    - P6 on a `listeners.https.` keystore;
+    - C5 on a license, a password and a JAAS config;
+    - C4 on a sink with neither `mq.hostname` nor `mq.connection.list`;
+    - no C4 when the sink has either one.
   - The 11 rendered files are clean.
   - A run that checks zero files exits 2.
+- **`test_layout.py`:**
+  - Every tarball path the kit names is in `tests/fixtures/confluent-zos/layout.txt`,
+    which is copied from the real 8.1.0 listing. The paths are collected from
+    `vars/derived.yml`, `tasks/build.yml`, the start script and `preflight.sh`.
+  - Each source must yield at least one path.
+  - The top directory agrees across `inputs.example.yml`, the test inputs and
+    the fixtures.
+  - The fake tarball's launchers are the vendored real ones, byte for byte.
+- **`test_guide.py`:** every block of
+  `reference/connect-on-z-quickstart-corrected.md` marked for lint is
+  extracted:
+  - the names are exactly the expected 8;
+  - all 8 are checked, with 0 findings;
+  - the header's sha256 matches the committed revised PDF;
+  - the LISTRING `RDEFINE` is a block of its own, ahead of the `racdcert.tso`
+    block, which has none: under IKJEFT1B an `RDEFINE` of an existing profile
+    would end the step before its `PERMIT`.
 - **`test_jcl_filter.py`:** every value length from 4 to 262 characters, in
   three statement layouts, reads back exactly through the linter's
   independent JCL reader.
-- **`test_render.py`:** a real `--tags build` run against fake archives that
-  use apache/kafka 4.1's own launcher scripts. It checks:
+- **`test_render.py`:** a real `--tags build` run against fake archives. They
+  have the real 8.1.0 layout and Confluent's real z/OS launchers
+  (`bin/connect-distributed`, `bin/kafka-run-class`). It checks:
   - the PROC and STDENV contents;
   - that the start script parses;
   - that the bundle is POSIX ustar with no pax headers, keeps exec bits and
     shebangs, and leaves jars byte-identical;
   - the jvm_default and sink variants;
   - that a placeholder or an over-long install path stops the build;
-  - the `cp` default: the mTLS keystore block for the worker, `producer.`,
-    `consumer.` and the license client, with no SASL line, and backslashes
-    escaped for `.properties`;
+  - the `cp` default: the mTLS keystore block for the worker, `producer.` and
+    `consumer.`, with no SASL line, and backslashes escaped for `.properties`;
+  - `confluent.license` and the license client's `confluent.topic.` block are in
+    the worker on both targets;
+  - no connector body carries a license, a `confluent.topic.` key, a
+    `*.password` or a `sasl.jaas.config`. This holds for `cp` and `cc`, source
+    and sink;
+  - RACFRING defines `IRR.DIGTCERT.LISTRING` in its own first IKJEFT1B step,
+    with the `PERMIT` in the second, which has no `COND=`;
   - the `cc` variant keeps the API-key block. The `cp` fixture leaves the CC
     credentials undefined, and the `cc` run leaves the CP inputs undefined, so
     neither path reads the other's secrets;
@@ -323,7 +455,8 @@ What the tests prove:
 - **`test_rest_api.py`:** the real `register` and `health` plays run against a
   fake Connect REST API (`tests/ansible/fake_connect_rest.py`) that requires a
   client certificate, with test PKI generated per run:
-  - register sends the PUT with the controller's certificate;
+  - register sends the PUT with the controller's certificate, and the body has
+    no license and no `confluent.topic.` key;
   - a certificate from another CA fails with the deploy summary;
   - `http` mode reads no mTLS input;
   - health reads status over mTLS.
@@ -335,6 +468,8 @@ What the tests prove:
   - A missing, unset or empty REST file fails on `mtls` with its own label, for
     each of the five.
   - Each of 19 broken prerequisites fails with its own `[FAIL]` line.
+  - A tarball with the doc page's Apache layout (`bin/*.sh`, `config/`) fails,
+    naming the real paths it lacks.
   - A missing, unreadable or empty keystore fails on `cp`.
   - Every bootstrap broker is tested, in one call; a broker without its own
     `OPEN` answer fails.
@@ -348,6 +483,12 @@ What the tests prove:
 - **Mutation check:** 30 mutations for the original kit and 34 for the Kafka
   targets, each breaking one behavior under test in a scratch copy, all turned
   the suite red. A no-op control stayed green.
+  - 31 more cover the real tarball layout, the centralized license, the
+    revised-guide rules, RACFRING and the corrected guide.
+  - Each one turned the suite red in the test written for that behavior, with
+    the same number of tests collected as its green control.
+  - A mutant whose anchor is missing aborts as a harness error and never counts
+    as a pass.
 
 ### Not verified: needs a z/OS LPAR
 
@@ -404,22 +545,34 @@ What the tests prove:
   - [Connect REST API](https://docs.confluent.io/platform/current/connect/references/restapi.html)
   - [Worker config](https://docs.confluent.io/platform/current/installation/configuration/connect/index.html)
   - [Connect to Confluent Cloud](https://docs.confluent.io/cloud/current/cp-component/connect-cloud-config.html)
-  - [License config](https://docs.confluent.io/platform/current/connect/license.html)
+  - [License config](https://docs.confluent.io/platform/current/connect/license.html), "Centralized License in the Kafka Connect Worker": the worker injects the license, and the license client uses the worker's settings by default
   - [Versions and interoperability](https://docs.confluent.io/platform/current/installation/versions-interoperability.html), including "Linux on IBM Z (s390x) support"
   - [Configure RBAC for a Connect cluster](https://docs.confluent.io/platform/current/connect/rbac/connect-rbac-connect-cluster.html) and [for a Connect worker](https://docs.confluent.io/platform/current/connect/rbac/connect-rbac-worker.html)
-  - [Kafka Connect security basics](https://docs.confluent.io/platform/current/connect/security.html): worker, connector and license topic ACLs
+  - [Kafka Connect security basics](https://docs.confluent.io/platform/current/connect/security.html): worker, connector and license topic ACLs, and the REST API TLS section (`listeners.https.` prefix)
+  - The IBM MQ Sink config reference above: "Either `mq.hostname` or `mq.connection.list` must be specified"
+  - Confluent's `llms.txt` indexes only the Confluent Cloud IBM MQ Source and Sink pages, not these self-managed connector pages
+- **Confluent's Connect on z/OS 8.1.0 tarball** (`confluent-connect-8.1.0-zOS.tar.gz`, sha256 `b45874cb…e8fca330`):
+  - the full listing (1,610 entries)
+  - the real `bin/connect-distributed` (line 76 execs `kafka-run-class`; lines 44-56 set `-Dlog4j2.configurationFile` when `KAFKA_LOG4J_OPTS` is unset) and `bin/kafka-run-class`, vendored in `tests/fixtures/confluent-zos/`
+  - `etc/kafka/connect-distributed.properties` (line 82: `confluent.topic.replication.factor=1`)
+- **Apache Log4j:** [configuration properties](https://logging.apache.org/log4j/2.x/manual/systemproperties.html), property-source priorities: `SystemPropertiesPropertySource` (0) before `EnvironmentPropertySource` (100)
 - **Apache Kafka source:**
   - `bin/kafka-run-class.sh` and `bin/connect-distributed.sh` (3.5, 4.1, trunk)
   - `connect/runtime/.../WorkerConfig.java` (2.8, 3.0) and `RestServerConfig.java` (3.9, 4.0, 4.1)
   - `PluginUtils.java`
   - `FileConfigProvider.java` (4.1)
-  - 4.1: `DefaultSslEngineFactory.java`, `Worker.java`, `NetworkClient.java`, `ControllerApis.java`
+  - 4.1: `DefaultSslEngineFactory.java` (lines 272-273: no truststore means the JVM default trust; line 373: the store location is opened as a file), `Worker.java`, `NetworkClient.java`, `ControllerApis.java`
 - **IBM:**
   - `ibm_zos_core` v2.1.0: `collection-requirements.rst`, `release_notes.rst`, module docs, verified with `ansible-doc`
   - z/OS UNIX: BPXBATCH, `uname`, `chtag`, `ls -T`
   - RACF Command Language Reference: RACDCERT ADD, ADDRING, CONNECT; STARTED class; ADDUSER
   - `IRR.DIGTCERT.LISTRING`
   - IKJEFT1B
+  - z/OS 3.1 documentation, used for the RACFRING `RDEFINE`:
+    - [PERMIT](https://www.ibm.com/docs/en/zos/3.1.0?topic=syntax-permit-maintain-resource-access-lists): "the name of an existing discrete or generic profile"
+    - [ICH06004I](https://www.ibm.com/docs/en/zos/3.1.0?topic=messages-ich06004i): "NOT DEFINED TO RACF … Command processing stops"
+    - [ICH10102I](https://www.ibm.com/docs/api/v1/content/SSLTBW_3.1.0/com.ibm.zos.v3r1.icha600/gk00191.htm): "ALREADY DEFINED TO CLASS"
+    - TSO/E [Writing JCL for command execution](https://www.ibm.com/docs/api/v1/content/SSLTBW_3.1.0/com.ibm.zos.v3r1.ikjb400/xtmpjcl.htm): a non-zero return code makes IKJEFT1B terminate
   - Semeru on z/OS: JSSE `safkeyringjce`, `file.encoding`
   - OpenJ9: `-XX:` handling, `-Xgcpolicy`
   - MQ 9.4 for z/OS: Java bindings, STEPLIB, `java/lib`

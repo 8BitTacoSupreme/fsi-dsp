@@ -19,11 +19,14 @@ start_script_path: "{{ connect_bin_dir }}/start-connect.sh"
 stdout_path: "{{ connect_logs_dir }}/{{ stc_name | lower }}.out"
 stderr_path: "{{ connect_logs_dir }}/{{ stc_name | lower }}.err"
 
-# Confluent's Connect on z/OS page lists exactly these for iconv to IBM-1047.
-# Everything else in the tarball (jars, share/) must stay binary.
+# The two launchers the worker runs, converted to IBM-1047. These are the real
+# 8.1.0 names (tests/fixtures/confluent-zos/layout.txt). Confluent's Connect on
+# z/OS page lists bin/connect-distributed.sh and bin/kafka-run-class.sh, which
+# the archive does not have. Everything else in the tarball (jars, share/) must
+# stay binary.
 connect_scripts_to_convert:
-  - bin/connect-distributed.sh
-  - bin/kafka-run-class.sh
+  - bin/connect-distributed
+  - bin/kafka-run-class
 
 # --- Staging data sets (installer's own HLQ; no approval needed) -------------
 stage_cntl: "{{ stage_hlq }}.{{ stc_name }}.CNTL"
@@ -89,9 +92,9 @@ zos_binary_stores: >-
          {'src': connect_rest_truststore, 'dest': zos_rest_truststore_path}]
         if (connect_rest_mtls | bool) else []) }}
 
-# Client security, one map per target, written out for every client prefix
-# (worker, producer., consumer., and the connectors' confluent.topic. license
-# client). Two top-level maps, not one nested map: Ansible renders a whole value
+# Client security, one map per target, written out for every client prefix in
+# the worker (unprefixed, producer., consumer., and confluent.topic. for the
+# license client). Two top-level maps, not one nested map: Ansible renders a whole value
 # when it is read, so a nested map would pull in the other target's undefined
 # vault variables. The keystore password doubles as the key password: Kafka
 # falls back to it when ssl.key.password is unset (DefaultSslEngineFactory).
@@ -107,9 +110,6 @@ kafka_security_cc:
   sasl.jaas.config: "{{ kafka_sasl_jaas_config }}"
   ssl.endpoint.identification.algorithm: https
 kafka_client_security: "{{ kafka_security_cp if (cp_target | bool) else kafka_security_cc }}"
-confluent_topic_security: >-
-  {{ dict(kafka_client_security.keys() | map('regex_replace', '^', 'confluent.topic.')
-     | zip(kafka_client_security.values() | map('string'))) }}
 
 # --- Switches ----------------------------------------------------------------------
 mq_sink_enabled: "{{ (mq_sink_connector_zip | default('')) | length > 0 }}"
@@ -134,7 +134,9 @@ approval_gates_all:
   - "SECURITY  review + submit {{ stage_cntl }}(RACFSTC): STARTED {{ stc_name }}.* -> {{ stc_user }}/{{ stc_group }}"
   - >-
     {{ ('SECURITY  review + submit ' ~ stage_cntl ~ '(RACFRING): key ring ' ~ racf_keyring
-    ~ ' + IRR.DIGTCERT.LISTRING READ') if (racf_keyring_enabled | bool) else '' }}
+    ~ ' + IRR.DIGTCERT.LISTRING READ (profile defined if absent; if only a generic profile'
+    ~ ' covers it today, delete step DEFPROF and change the PERMIT to name that generic profile,'
+    ~ ' with GENERIC; see the job comments)') if (racf_keyring_enabled | bool) else '' }}
   - "SYSPROG   review + submit {{ stage_cntl }}(PROCCOPY): {{ stc_name }} into {{ target_proclib }}"
   - >-
     {{ network_gate_by_placement[cp_placement] if (cp_target | bool)

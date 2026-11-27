@@ -39,6 +39,19 @@ producer.compression.type=lz4
 {{ props_block(kafka_client_security, 'consumer.') -}}
 consumer.client.dns.lookup=use_all_dns_ips
 
+# --- Confluent license (centralized in the worker) ---------------------------
+# Confluent's license page puts license properties in the worker config. The
+# worker injects them into each licensed connector when it starts, so connector
+# configs (stored in the configs topic) carry no license and no credentials.
+# This needs the Enterprise build, which the z/OS tarball is
+# (kafka_2.13-8.1.0-ce.jar). Empty confluent.license is an explicit trial.
+# The worker would infer the confluent.topic. block from its own settings;
+# writing it out makes the license client's identity visible.
+confluent.license={{ confluent_license | string | replace('\\', '\\\\') }}
+{{ props_block(kafka_client_security, 'confluent.topic.') -}}
+confluent.topic.bootstrap.servers={{ kafka_bootstrap }}
+confluent.topic.replication.factor=3
+
 # --- Distributed coordination ------------------------------------------------
 # Internal topics at RF 3 (Confluent Cloud requires it; on Confluent Platform it
 # needs at least 3 brokers). The config topic is always one partition, so it

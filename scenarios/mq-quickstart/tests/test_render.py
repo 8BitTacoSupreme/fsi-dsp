@@ -81,25 +81,29 @@ def test_worker_uses_listeners_and_prefixed_security(rendered):
     assert "plugin.path=/u/kafconn/plugins" in props
 
 
-def test_cp_license_client_uses_the_same_mtls_identity(rendered):
-    config = source_connector(rendered)
-    assert config["confluent.topic.bootstrap.servers"] == "kafka-0.cp.test:9093,kafka-1.cp.test:9093"
-    assert config["confluent.topic.security.protocol"] == "SSL"
-    assert config["confluent.topic.ssl.keystore.type"] == "PKCS12"
-    assert config["confluent.topic.ssl.keystore.location"] == KEYSTORE
-    assert config["confluent.topic.ssl.keystore.password"] == "TESTKSPW"
-    assert not [k for k in config if "sasl" in k]
-    assert all(isinstance(v, str) for v in config.values())
+def test_worker_carries_the_license_and_its_mtls_client(rendered):
+    # Centralized license (Confluent license page): the worker injects it into
+    # each licensed connector, so PUT bodies carry neither it nor credentials.
+    props = read(rendered, "rendered/connect-distributed.properties").splitlines()
+    assert "confluent.license=" in props  # empty in the test inputs: an explicit trial
+    assert "confluent.topic.bootstrap.servers=kafka-0.cp.test:9093,kafka-1.cp.test:9093" in props
+    assert "confluent.topic.replication.factor=3" in props
+    assert "confluent.topic.security.protocol=SSL" in props
+    assert "confluent.topic.ssl.keystore.type=PKCS12" in props
+    assert "confluent.topic.ssl.keystore.location=" + KEYSTORE in props
+    assert "confluent.topic.ssl.keystore.password=TESTKSPW" in props
+    assert "confluent.topic.ssl.endpoint.identification.algorithm=https" in props
+    assert not [p for p in props if "sasl" in p]
 
 
 def test_backslash_in_a_secret_survives_properties_parsing(tmp_path):
-    # Java .properties reads "\x" as an escape; the JSON body needs no doubling.
-    proc, out = run_build(tmp_path, json.dumps({"kafka_keystore_password": "pa\\ss"}))
+    # Java .properties reads "\x" as an escape, so every value is doubled.
+    proc, out = run_build(tmp_path, json.dumps({"kafka_keystore_password": "pa\\ss", "confluent_license": "lic\\ense"}))
     assert proc.returncode == 0, proc.stdout[-3000:]
     props = read(out, "rendered/connect-distributed.properties").splitlines()
-    for prefix in CLIENT_PREFIXES:
+    for prefix in CLIENT_PREFIXES + ("confluent.topic.",):
         assert prefix + "ssl.keystore.password=pa\\\\ss" in props
-    assert source_connector(out)["confluent.topic.ssl.keystore.password"] == "pa\\ss"
+    assert "confluent.license=lic\\\\ense" in props
 
 
 def test_cc_target_keeps_the_api_key_path(tmp_path):
@@ -112,10 +116,29 @@ def test_cc_target_keeps_the_api_key_path(tmp_path):
     assert any(p.startswith("sasl.jaas.config=") and 'username="TESTKEY"' in p for p in props)
     # No Kafka client keystore; the REST listener's own stores are listeners.https.*
     assert not [p for p in props if "ssl.keystore" in p and not p.startswith("listeners.https.")]
+    # The license client authenticates with the same API key, from the worker.
+    assert "confluent.topic.security.protocol=SASL_SSL" in props
+    assert any(p.startswith("confluent.topic.sasl.jaas.config=") and 'password="TESTSECRET"' in p for p in props)
     config = source_connector(out)
-    assert config["confluent.topic.security.protocol"] == "SASL_SSL"
-    assert 'password="TESTSECRET"' in config["confluent.topic.sasl.jaas.config"]
     assert not [k for k in config if "keystore" in k]
+
+
+@pytest.mark.parametrize("target", ["cp", "cc"])
+def test_connector_bodies_carry_no_license_or_credentials(tmp_path, target):
+    # PUT bodies are stored in the Connect configs topic, readable by anyone with
+    # read on it. Sink enabled so both bodies render.
+    _tar, zipfile_path = build_fake_archives(tmp_path / "sinkzip")
+    extra = ["mq_sink_connector_zip=%s" % zipfile_path] + ([CC_TARGET] if target == "cc" else [])
+    proc, out = run_build(tmp_path, *extra)
+    assert proc.returncode == 0, proc.stdout[-3000:]
+    bodies = sorted((out / "connectors").glob("*.json"))
+    assert [b.name for b in bodies] == ["mq-zos-sink-settlement.json", "mq-zos-source-transaction.json"]
+    for body in bodies:
+        config = json.loads(body.read_text())
+        leaked = [k for k in config if k == "confluent.license" or k.startswith("confluent.topic.")
+                  or k.endswith(".password") or k.endswith("sasl.jaas.config")]
+        assert not leaked, "%s carries %s" % (body.name, leaked)
+        assert all(isinstance(v, str) for v in config.values()), body.name
 
 
 RBAC_BINDINGS = [
@@ -263,12 +286,50 @@ def test_bundle_keeps_exec_bits_shebangs_and_binary_jars(rendered, tmp_path):
     assert raw[257:265] == b"ustar\x0000", "first header is not POSIX ustar: %r" % raw[257:265]
     with tarfile.open(rendered / "connect-zos-bundle.tar") as bundle:
         assert not any(m.pax_headers for m in bundle.getmembers()), "bundle carries pax headers"
-        for script in ("bin/connect-distributed.sh", "bin/kafka-run-class.sh"):
+        for script in ("bin/connect-distributed", "bin/kafka-run-class"):
             member = bundle.getmember(TOPDIR + "/" + script)
             assert member.mode & 0o111, "%s lost its exec bits: %o" % (script, member.mode)
             assert bundle.extractfile(member).readline() == b"#!/usr/lpp/IBM/foz/v1r1/bin/bash\n"
         assert bundle.extractfile(TOPDIR + "/share/java/kafka/kafka-clients.jar").read() == original_jar
         assert bundle.getmember("plugins/" + PLUGIN + "/lib/kafka-connect-ibmmq-zos.jar").isfile()
+
+
+def jcl_steps(jcl):
+    """(EXEC line, SYSTSIN lines) for each step of a job."""
+    steps, instream = [], False
+    for line in jcl:
+        if instream:
+            if line.startswith(("/*", "//")):
+                instream = False
+            else:
+                steps[-1][1].append(line)
+                continue
+        if line.startswith("//") and not line.startswith("//*") and " EXEC " in line:
+            steps.append((line, []))
+        elif re.search(r"\bDD\s+\*", line):
+            instream = True
+    return steps
+
+
+def test_racfring_defines_the_listring_profile_in_its_own_step(rendered, zos_lint):
+    # PERMIT needs an existing profile (IBM: ICH06004I NOT DEFINED TO RACF,
+    # command processing stops), and IKJEFT1B ends the step at the first
+    # non-zero RC, so an already-defined profile must not share the PERMIT's step.
+    steps = jcl_steps(read(rendered, "jcl/RACFRING.jcl").splitlines())
+    assert [s[0].split()[1:3] for s in steps] == [["EXEC", "PGM=IKJEFT1B"]] * 2, [s[0] for s in steps]
+    commands = [[cmd for _n, cmd in zos_lint._tso_commands(list(enumerate(sysin, 1)))] for _exec, sysin in steps]
+    assert commands[0] == ["RDEFINE FACILITY IRR.DIGTCERT.LISTRING UACC(NONE)"]
+    assert [c for c in commands[1] if c.startswith("PERMIT IRR.DIGTCERT.LISTRING ")], commands[1]
+    assert "COND=" not in steps[1][0]
+    gates = read(rendered, "gates.txt").splitlines()
+    # The security team works from gates.txt, so the generic-profile check is on
+    # the ticket line, not only in the README and the job comments. It names both
+    # halves of the fix: with DEFPROF gone, a PERMIT of the discrete name fails
+    # (ICH06004I) and ends the step before the RACLIST refreshes.
+    assert ("SECURITY  review + submit KAFUSER.KAFCONN.CNTL(RACFRING): key ring KAFCONN.RING + "
+            "IRR.DIGTCERT.LISTRING READ (profile defined if absent; if only a generic profile "
+            "covers it today, delete step DEFPROF and change the PERMIT to name that generic "
+            "profile, with GENERIC; see the job comments)") in gates, gates
 
 
 def test_jvm_default_truststore_drops_keyring(tmp_path):

@@ -18,8 +18,8 @@ import pytest
 
 SCENARIO = Path(__file__).resolve().parent.parent
 FIXTURES = SCENARIO / "tests" / "fixtures"
-UPSTREAM = FIXTURES / "upstream"
-TOPDIR = "confluent-connect-zos"
+CONFLUENT_ZOS = FIXTURES / "confluent-zos"
+TOPDIR = "confluent-connect-8.1.0-zOS"
 PLUGIN = "confluentinc-kafka-connect-ibmmq-zos-12.1.1"
 
 
@@ -47,17 +47,19 @@ def _add(tar, name, data, mode=0o644):
 
 
 def build_fake_archives(dest):
-    """A Connect on z/OS tarball and an MQ connector zip with the documented
-    layout. The launcher scripts are the real apache/kafka 4.1 files, so the
-    shebang rewrite is tested against what Kafka actually ships. They are
-    stored WITHOUT exec bits so the build's explicit mode is what the bundle
+    """A Connect on z/OS tarball and an MQ connector zip with the layout of the
+    real 8.1.0 archive (tests/fixtures/confluent-zos/layout.txt), not the one
+    Confluent's z/OS page documents. The launchers are Confluent's real z/OS
+    bin/connect-distributed and bin/kafka-run-class, vendored byte-for-byte, so
+    the shebang rewrite is tested against what Confluent actually ships. They
+    are stored WITHOUT exec bits so the build's explicit mode is what the bundle
     test sees, on any controller."""
     dest.mkdir(parents=True, exist_ok=True)
     tarball = dest / "confluent-connect-8.1.0-zOS.tar.gz"
     with tarfile.open(tarball, "w:gz") as tar:
-        _add(tar, TOPDIR + "/bin/connect-distributed.sh", (UPSTREAM / "connect-distributed.sh").read_bytes(), 0o644)
-        _add(tar, TOPDIR + "/bin/kafka-run-class.sh", (UPSTREAM / "kafka-run-class.sh").read_bytes(), 0o644)
-        _add(tar, TOPDIR + "/config/connect-distributed.properties", b"bootstrap.servers=localhost:9092\n")
+        for script in ("bin/connect-distributed", "bin/kafka-run-class"):
+            _add(tar, TOPDIR + "/" + script, (CONFLUENT_ZOS / script).read_bytes(), 0o644)
+        _add(tar, TOPDIR + "/etc/kafka/connect-distributed.properties", b"bootstrap.servers=localhost:9092\n")
         _add(tar, TOPDIR + "/share/java/kafka/kafka-clients.jar", bytes(range(256)) * 8)
         # A non-ASCII name makes bsdtar's default format write pax headers;
         # only --format=ustar keeps the bundle readable by older z/OS tar.

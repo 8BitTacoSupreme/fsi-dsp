@@ -2,7 +2,7 @@
 # Test inputs: inputs.example.yml with every placeholder filled by a fake but
 # realistic value. Archive paths are overridden by the test with -e.
 connect_tarball: OVERRIDDEN_BY_TEST
-connect_tarball_topdir: confluent-connect-zos
+connect_tarball_topdir: confluent-connect-8.1.0-zOS
 mq_source_connector_zip: OVERRIDDEN_BY_TEST
 mq_sink_connector_zip: ""
 
