@@ -12,7 +12,7 @@ See: .planning/PROJECT.md (updated 2026-05-21)
 Phase: 17 of 17 (FSI-Hardened Confluent-on-LinuxONE Accelerator)
 Plan: Tracked as quick task
 Status: Complete
-Last activity: 2026-05-22 — Executed quick task 260522-kjt: added layers/05-flink to accelerators/confluent-on-linuxone/ (8 tasks, 28 files, 7 commits)
+Last activity: 2026-12-04 — Committed quick task 260806-es8 (modules/gateway, Confluent Gateway for Cloud proxy) on branch feat/gateway-module; image default bumped to 1.3.2
 
 Progress: [██████████] 100%
 
@@ -49,9 +49,10 @@ Decisions are logged in PROJECT.md Key Decisions table. Recent:
 |---|-------------|------|--------|-----------|
 | 260521-26u | FSI-hardened Confluent-on-LinuxONE accelerator — fork Mondics runbook + 4 hardening layers | 2026-05-21 | c511571 | [260521-26u-build-accelerators-confluent-on-linuxone](./quick/260521-26u-build-accelerators-confluent-on-linuxone/) |
 | 260522-kjt | Add Apache Flink as layer 05 of the confluent-on-linuxone accelerator | 2026-05-22 | e4b08da | [260522-kjt-add-apache-flink-as-layer-05-of-the-conf](./quick/260522-kjt-add-apache-flink-as-layer-05-of-the-conf/) |
+| 260806-es8 | Add Confluent Gateway for Cloud terraform module (modules/gateway) | 2026-08-06 | branch feat/gateway-module | [260806-es8-add-confluent-gateway-for-cloud-terrafor](./quick/260806-es8-add-confluent-gateway-for-cloud-terrafor/) |
 
 ## Session Continuity
 
-Last session: 2026-05-22
-Stopped at: Completed quick task 260522-kjt — layers/05-flink added to accelerators/confluent-on-linuxone/
+Last session: 2026-12-04
+Stopped at: Committed quick task 260806-es8 on feat/gateway-module (not pushed, not merged)
 Resume file: None
