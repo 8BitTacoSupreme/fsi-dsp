@@ -26,6 +26,8 @@ single-host edge deployments. For a production gateway, run the same
 configuration on Kubernetes via CFK
 ([`co-gateway-deploy`](https://docs.confluent.io/operator/current/gateway/co-gateway-deploy.html));
 the `gateway:` config block is the same, only the deployment wrapper differs.
+Confluent's official support for production Docker deployments starts at
+gateway 1.4.0; this module pins 1.3.2 (see [Notes](#notes)).
 
 ## Usage
 
@@ -65,11 +67,12 @@ module "partner_gateway" {
 ```
 
 Clients then use the gateway's address as `bootstrap.servers` and keep their
-existing Confluent Cloud credentials:
+existing Confluent Cloud credentials. The route has no TLS listener, so the
+client side is `SASL_PLAINTEXT`, not `SASL_SSL` (see [Authentication](#authentication)):
 
 ```properties
 bootstrap.servers=kafka.bank.internal:9092
-security.protocol=SASL_SSL
+security.protocol=SASL_PLAINTEXT
 sasl.mechanism=PLAIN
 sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule \
   required username="<CC_API_KEY>" password="<CC_API_SECRET>";
@@ -81,8 +84,15 @@ Passthrough only. The client presents its Confluent Cloud API key and secret and
 the gateway forwards them unmodified, so **no credentials are stored in this
 module, in Terraform state, or in the rendered config**. Confluent Cloud remains
 the sole authorization authority, which keeps existing RBAC role bindings
-(`modules/topic`) authoritative and keeps the gateway out of audit scope for
-credential handling.
+(`modules/topic`) authoritative.
+
+**The client→gateway hop is unencrypted.** The module configures TLS only on
+the gateway→Confluent Cloud hop. The route listener is plaintext, so clients
+connect with `SASL_PLAINTEXT` and the SASL/PLAIN API key and secret cross that
+hop in cleartext, the same shape as Confluent's
+[`simple-passthrough-to-confluent-cloud`](https://github.com/confluentinc/gateway-images/tree/v1.3.2/examples/simple-passthrough-to-confluent-cloud)
+example. Keep the gateway on `localhost` or a network segment you already treat
+as trusted. Client-facing TLS is not implemented in this module.
 
 Auth *swapping* — exchanging the client's credential for a distinct
 gateway-to-broker credential held in Vault, AWS Secrets Manager, Azure Key
@@ -118,35 +128,51 @@ per-provider dashboards under `observability/` is not wired up by this module.
 
 ## Assumptions not confirmed by Confluent documentation
 
-Three details were inferred rather than read off a spec. Each is called out
-inline in `main.tf`. Verify against your gateway version before production use:
+Two details were inferred rather than read off a spec. Verify against your
+gateway version before production use:
 
 1. **Upstream TLS block shape.** The module emits `ssl: { ignoreTrust: false }`
-   with no truststore, relying on the container's system trust store for
-   Confluent Cloud's publicly trusted certificate. The published examples only
-   show the private-CA form with an explicit PKCS12 truststore and password
-   file. If the gateway requires an explicit truststore even for public CAs,
-   add `truststore` to `local.bootstrap_server`.
-2. **In-container config path.** Not documented. The module passes the config
-   through the `GATEWAY_CONFIG` environment variable, which is what Confluent's
-   own reference compose file in
-   [`confluentinc/gateway-images`](https://github.com/confluentinc/gateway-images)
-   uses. The rendered `gateway.yaml` is still written to disk (see
-   `rendered_config_path`) so config changes are reviewable in a PR — it is not
-   mounted.
-3. **Node port derivation.** `route_bootstrap_port + 1 + offset`, inferred from
-   the reference compose file (9192 bootstrap → 9193/9194/9195 for nodes 0/1/2).
+   with no truststore, relying on the container's default trust store for
+   Confluent Cloud's publicly trusted certificate. Confluent's Confluent Cloud
+   example
+   ([`simple-passthrough-to-confluent-cloud/gateway.yaml`](https://github.com/confluentinc/gateway-images/blob/v1.3.2/examples/simple-passthrough-to-confluent-cloud/gateway.yaml))
+   relies on the default trust store too, but spells it `ssl: { truststore: }`
+   (an empty truststore). Same intent, different shape; the module's form has
+   not been run against a live cluster.
+2. **Node port derivation.** `route_bootstrap_port + 1 + offset`. Inferred from
+   the ports Confluent's example compose files publish, not from a spec: the
+   reference compose file maps 9192 bootstrap → 9193–9195 for nodes 0–2, and the
+   Confluent Cloud example maps 19092 bootstrap → 19093–19104 for nodes 0–11.
    Override with `node_port_base` if the gateway allocates differently or the
    range collides on the host.
 
+Confirmed since the module was written: **how the container takes its config.**
+The image entrypoint (`/etc/confluent/docker/configure`) accepts either
+`GATEWAY_CONFIG` (inline YAML, written to `${GATEWAY_TMP_DIR}/gateway-config.yaml`
+at startup) or `GATEWAY_CONFIG_FILE` (a path to a mounted file). The module uses
+`GATEWAY_CONFIG`. The rendered `gateway.yaml` is still written to disk (see
+`rendered_config_path`) so config changes are reviewable in a PR — it is not
+mounted.
+
 ## Notes
 
-- The gateway requires a license (`gateway_licenses` → `GATEWAY_LICENSES`).
-  Source it from Vault or a cloud secret manager; the variable is marked
-  `sensitive`, but a committed tfvars file would still leak it.
+- This module requires `gateway_licenses` (→ `GATEWAY_LICENSES`; enforced by a
+  precondition in `main.tf`). The gateway itself does not: Confluent documents
+  a trial mode that starts without a license, and an Enterprise license unlocks
+  full functionality. Source the license from Vault or a cloud secret manager;
+  the variable is marked `sensitive`, but a committed tfvars file would still
+  leak it.
 - `image_tag` is pinned (`1.3.2`) rather than tracking `latest`, so a
   `terraform apply` cannot silently change the proxy version in front of
   production traffic.
+- 1.3.2 is deliberately chosen over the newer 1.4.0. 1.3.2 (2026-12-01) shipped
+  after 1.4.0 (2026-11-25) and carries an entrypoint fix that 1.4.0 lacks: the
+  start script `exec`s the gateway, so it runs as PID 1 and receives SIGTERM.
+  On 1.4.0 the bash script stays PID 1, so `docker stop` most likely waits out
+  the stop timeout and SIGKILLs the gateway, dropping client connections rather
+  than closing them (read from the script, not tested). 1.4.0's config schema
+  and examples are unchanged from 1.3.2. Move to 1.4.x once a patch release
+  carries the `exec` fix.
 - `confluentinc/cpc-gateway` is the Confluent Private Cloud variant of the same
   product; set `image_repository` to it when the upstream is CPC rather than
   Confluent Cloud.

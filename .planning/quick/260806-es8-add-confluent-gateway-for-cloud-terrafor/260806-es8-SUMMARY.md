@@ -58,8 +58,32 @@ path and published only one port. Full table in `260806-es8-PLAN.md`.
   PID 1 and receives SIGTERM directly on `docker stop`. The `configure` script
   is byte-identical between the two tags and still reads `GATEWAY_CONFIG` and
   `GATEWAY_LICENSES`, which is how this module configures the container.
-- `1.4.0` also exists on Docker Hub; not adopted here (minor version, changes
-  not reviewed).
+- `1.4.0` (2026-11-25) is newer than 1.3.2 by version but older by date, and
+  was reviewed and rejected: `configure`, `CONFIG_GUIDE.md` and all example
+  gateway configs are byte-identical to v1.3.2, but its `run` script lacks the
+  `exec` fix, so the gateway is not PID 1 and `docker stop` would fall through
+  to SIGKILL (read from the script, not tested). Staying on 1.3.2 until a 1.4.x
+  patch carries the fix.
+
+## Amendment 2026-12-04: README corrections
+
+Found while checking 1.4.0 against Confluent's
+`examples/simple-passthrough-to-confluent-cloud` (identical at v1.3.2) and the
+Confluent Cloud release notes:
+
+- Client example said `security.protocol=SASL_SSL`; the route has no TLS
+  listener, so clients use `SASL_PLAINTEXT`. Added a warning that API
+  key/secret cross the client→gateway hop in cleartext, and removed the claim
+  that passthrough keeps the gateway out of audit scope for credential
+  handling.
+- "The gateway requires a license" → the module requires one (precondition);
+  the gateway has a documented trial mode.
+- Unverified assumption #2 (in-container config path) is now confirmed:
+  the entrypoint accepts `GATEWAY_CONFIG` or `GATEWAY_CONFIG_FILE`.
+- Assumption #1 (upstream TLS) now cites Confluent's CC example, which uses
+  `ssl: { truststore: }` rather than the module's `ssl: { ignoreTrust: false }`.
+- Assumption #3 (node ports) corroborated by a second example's port map.
+- Noted that Confluent's production Docker support starts at 1.4.0.
 - Verified: `terraform console` resolves the default image to
   `confluentinc/confluent-gateway-for-cloud:1.3.2`; `fmt -check` and `validate`
   pass after the bump.
