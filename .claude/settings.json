@@ -1,0 +1,83 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "WebSearch",
+      "WebFetch",
+      "Write",
+      "Edit",
+      "Task",
+      "Skill",
+
+      "Bash(node ~/.claude/get-shit-done/*)",
+      "Bash(node ~/.claude/hooks/*)",
+
+      "Bash(test *)",
+      "Bash(mkdir -p *)",
+      "Bash(wc *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(sort *)",
+      "Bash(diff *)",
+      "Bash(date *)",
+      "Bash(jq *)",
+      "Bash(tr *)",
+      "Bash(sed *)",
+      "Bash(awk *)",
+      "Bash(cut *)",
+      "Bash(xargs *)",
+      "Bash(printf *)",
+      "Bash(basename *)",
+      "Bash(dirname *)",
+      "Bash(realpath *)",
+      "Bash(sha256sum *)",
+
+      "Bash(terraform init *)",
+      "Bash(terraform validate *)",
+      "Bash(terraform fmt *)",
+      "Bash(terraform test *)",
+      "Bash(terraform version *)",
+      "Bash(terraform providers *)",
+
+      "Bash(python3 *)",
+      "Bash(pip3 list *)",
+      "Bash(pip3 show *)",
+
+      "Bash(go vet *)",
+      "Bash(go test *)",
+      "Bash(go build *)",
+
+      "Bash(docker ps *)",
+      "Bash(docker compose ps *)",
+      "Bash(docker compose logs *)",
+
+      "Bash(shellcheck *)",
+      "Bash(yamllint *)"
+    ],
+    "deny": [
+      "Bash(terraform apply *)",
+      "Bash(terraform destroy *)",
+      "Bash(terraform import *)",
+      "Bash(docker rm *)",
+      "Bash(docker rmi *)",
+      "Bash(pip3 install *)",
+      "Bash(terraform -chdir=* apply *)",
+      "Bash(terraform -chdir=* destroy *)",
+      "Bash(terraform -chdir=* import *)",
+      "Bash(docker container rm *)",
+      "Bash(docker image rm *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/bash-guard.sh\"" }
+        ]
+      }
+    ]
+  }
+}
