@@ -17,7 +17,7 @@ FSI hardening controls.
 
 The upstream repository (`mmondics/Confluent-LinuxONE-Mirror`) **does not contain a
 LICENSE file** as of the pinned SHA. Without an explicit open-source license, the
-default "all rights reserved" applies — GoodLabs has no redistribution right.
+default "all rights reserved" applies — this project has no redistribution right.
 
 For this reason, this accelerator does **not vendor or copy** Mondics's YAML files.
 Instead:
@@ -29,12 +29,12 @@ If Mondics subsequently publishes a permissive license (MIT, Apache-2.0), the
 appropriate path is to vendor the manifests and remove the fetch-at-activation
 dependency. See `KNOWN-GAPS.md` for the network-access implication of the current approach.
 
-## GoodLabs additions
+## Original additions
 
 Everything outside of `base/upstream/` — the four FSI hardening layers
 (`layers/01-rbac/`, `layers/02-tls/`, `layers/03-schema-governance/`, `layers/04-audit/`),
 the Flox environment, RUNBOOK.md, MIGRATION.md, KNOWN-GAPS.md, and this DESIGN.md —
-is original GoodLabs work and is covered by this repository's license.
+is original work by Jeremy Hogan and is covered by this repository's license.
 
 ## Acknowledgements
 

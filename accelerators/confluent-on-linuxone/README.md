@@ -12,14 +12,14 @@ implementation.
 | Component | Origin | What it provides |
 |-----------|--------|-----------------|
 | Base CP manifests | IBM / Matt Mondics (`mmondics/Confluent-LinuxONE-Mirror`, 2026-05-20) | CP 8.2.0 CFK CRs, KRaft mode, Cluster Linking |
-| `layers/01-rbac/` | GoodLabs | MDS RBAC with LDAP, 6 FSI role bindings, ConfluentServerAuthorizer |
-| `layers/02-tls/` | GoodLabs | mTLS on all internal listeners, TLS 1.2/1.3, cert-manager integration (no CP FIPS mode on s390x) |
-| `layers/03-schema-governance/` | GoodLabs | FULL_TRANSITIVE compatibility, SR bootstrap Job, hard-delete RBAC enforcement |
-| `layers/04-audit/` | GoodLabs | Audit event routing, 7y-retention audit topic, Splunk + Dynatrace sinks |
-| `layers/05-flink/` | GoodLabs | Flink stream processing: FlinkEnvironment, CMFRestClass, mTLS, RBAC, FSI example jobs |
-| `layers/06-lakehouse-sinks/` | GoodLabs | Databricks Delta Lake + Snowflake Snowpipe Streaming sinks on a dedicated connect-lakehouse cluster (ADR-011 DB-C / SF-A) |
-| `layers/07-database-connectors/` | GoodLabs | MongoDB (source + sink), Redis (sink), CockroachDB JDBC sink, Postgres Debezium CDC + JDBC sink, on a dedicated connect-databases cluster (ADR-012) |
-| Flox env | GoodLabs | Pinned dev toolchain (oc, helm, kubectl, kustomize, cfssl, yq, jq, confluent) |
+| `layers/01-rbac/` | Jeremy Hogan | MDS RBAC with LDAP, 6 FSI role bindings, ConfluentServerAuthorizer |
+| `layers/02-tls/` | Jeremy Hogan | mTLS on all internal listeners, TLS 1.2/1.3, cert-manager integration (no CP FIPS mode on s390x) |
+| `layers/03-schema-governance/` | Jeremy Hogan | FULL_TRANSITIVE compatibility, SR bootstrap Job, hard-delete RBAC enforcement |
+| `layers/04-audit/` | Jeremy Hogan | Audit event routing, 7y-retention audit topic, Splunk + Dynatrace sinks |
+| `layers/05-flink/` | Jeremy Hogan | Flink stream processing: FlinkEnvironment, CMFRestClass, mTLS, RBAC, FSI example jobs |
+| `layers/06-lakehouse-sinks/` | Jeremy Hogan | Databricks Delta Lake + Snowflake Snowpipe Streaming sinks on a dedicated connect-lakehouse cluster (ADR-011 DB-C / SF-A) |
+| `layers/07-database-connectors/` | Jeremy Hogan | MongoDB (source + sink), Redis (sink), CockroachDB JDBC sink, Postgres Debezium CDC + JDBC sink, on a dedicated connect-databases cluster (ADR-012) |
+| Flox env | Jeremy Hogan | Pinned dev toolchain (oc, helm, kubectl, kustomize, cfssl, yq, jq, confluent) |
 
 **Attribution:** The upstream base is Matt Mondics's public reference for Confluent Platform
 on IBM LinuxONE. It is not vendored — `base/fetch-upstream.sh` clones it at a pinned SHA
